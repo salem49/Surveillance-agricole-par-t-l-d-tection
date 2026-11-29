@@ -1,0 +1,140 @@
+"""Alignement des modalités image et tabulaire sur la clé (Area, Year)."""
+
+from __future__ import annotations
+
+import csv
+import json
+from collections import defaultdict
+from pathlib import Path
+from typing import Any
+
+from src.config import get, path_of
+from src.errors import QualityGateError
+from src.logging_utils import get_logger
+
+IMAGE_COLUMNS = [
+    "ndvi_mean", "ndvi_median", "ndvi_p10", "ndvi_p90",
+    "ndvi_std", "frac_ndvi_gt", "masked_ratio",
+]
+
+
+def _read_rows(path: Path) -> list[dict[str, str]]:
+    with path.open(encoding="utf-8-sig", newline="") as fh:
+        return list(csv.DictReader(fh))
+
+
+def _mean(values: list[float]) -> float:
+    return sum(values) / len(values)
+
+
+def join_rows(
+    tabular: list[dict[str, Any]],
+    images: list[dict[str, Any]],
+    require_overlap: bool = True,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Jointure pure (testable) ; lève QualityGateError si aucun recouvrement."""
+    grouped: dict[tuple[str, int], list[dict[str, Any]]] = defaultdict(list)
+    for row in images:
+        grouped[(row["area"], int(row["year"]))].append(row)
+
+    merged: list[dict[str, Any]] = []
+    matched_years: set[int] = set()
+    for row in tabular:
+        key = (row["Area"], int(row["Year"]))
+        candidates = grouped.get(key)
+        if not candidates:
+            continue
+        merged.append(
+            {
+                **row,
+                **{
+                    column: round(_mean([float(item[column]) for item in candidates]), 4)
+                    for column in IMAGE_COLUMNS
+                },
+            }
+        )
+        matched_years.add(int(row["Year"]))
+
+    coverage = {
+        "tabular_rows": len(tabular),
+        "image_scenes": len(images),
+        "matched_rows": len(merged),
+        "matched_years": sorted(matched_years),
+        "tabular_years": sorted({int(row["Year"]) for row in tabular}),
+        "image_years": sorted({int(row["year"]) for row in images}),
+    }
+    if require_overlap and not merged:
+        raise QualityGateError(
+            "Aucun recouvrement temporel entre l'image et le tableau : "
+            f"années image {coverage['image_years']} vs années tabulaires "
+            f"{coverage['tabular_years'][:3]}...{coverage['tabular_years'][-3:]}. "
+            "Collecter FAOSTAT jusqu'à l'année des images (ou des images sur la période tabulaire)."
+        )
+    return merged, coverage
+
+
+def align_modalities(cfg: dict) -> dict[str, Any]:
+    log = get_logger()
+    interim = path_of(cfg, "paths.interim")
+    processed = path_of(cfg, "paths.processed")
+    reports = path_of(cfg, "paths.reports")
+    processed.mkdir(parents=True, exist_ok=True)
+    reports.mkdir(parents=True, exist_ok=True)
+
+    tabular = _read_rows(interim / "tabular.csv")
+    images = _read_rows(interim / "ndvi" / "image_features.csv")
+    tabular_rows = [
+        {
+            "Area": row["Area"],
+            "Item": row["Item"],
+            "Year": int(row["Year"]),
+            "yield_hg_ha": float(row["yield_hg_ha"]),
+            "rain_mm": float(row["rain_mm"]),
+            "pesticides_t": float(row["pesticides_t"]),
+            "avg_temp": float(row["avg_temp"]),
+        }
+        for row in tabular
+    ]
+
+    merged, coverage = join_rows(
+        tabular_rows, images, require_overlap=False
+    )
+    (reports / "coverage.json").write_text(
+        json.dumps(coverage, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
+
+    if not merged:
+        if get(cfg, "quality.require_overlap"):
+            tabular_years = coverage["tabular_years"]
+            raise QualityGateError(
+                "Aucun recouvrement temporel entre l'image et le tableau : "
+                f"années image {coverage['image_years']} vs années tabulaires "
+                f"{tabular_years[:3]}...{tabular_years[-3:]}. "
+                "Collecter FAOSTAT jusqu'à l'année des images "
+                "(ou des images sur la période tabulaire)."
+            )
+        return {"coverage": coverage, "rows": 0}
+
+    columns = [
+        "Area", "Item", "Year", "yield_hg_ha", "rain_mm", "pesticides_t", "avg_temp",
+        *IMAGE_COLUMNS,
+    ]
+    target = processed / "dataset.csv"
+    with target.open("w", encoding="utf-8", newline="") as fh:
+        writer = csv.DictWriter(fh, fieldnames=columns, extrasaction="ignore")
+        writer.writeheader()
+        writer.writerows(merged)
+
+    min_rows = get(cfg, "quality.min_rows_per_year", 0)
+    for year in coverage["matched_years"]:
+        count = sum(1 for row in merged if row["Year"] == year)
+        if count < min_rows:
+            raise QualityGateError(
+                f"Année {year} : {count} lignes alignées (< minimum {min_rows})"
+            )
+
+    log.info(
+        "Alignement : %d ligne(s), années %s",
+        len(merged), coverage["matched_years"],
+    )
+    return {"coverage": coverage, "rows": len(merged), "output": str(target)}

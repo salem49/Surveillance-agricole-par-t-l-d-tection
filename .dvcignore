@@ -1,0 +1,5 @@
+Copernicus/venv/
+__pycache__/
+.pytest_cache/
+tests/fixtures/build/
+*.part

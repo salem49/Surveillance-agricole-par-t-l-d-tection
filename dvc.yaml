@@ -1,0 +1,79 @@
+stages:
+  ingest:
+    cmd: python -m src.pipeline --config configs/params.yaml --steps ingest
+    deps:
+      - src/ingestion
+      - configs/params.yaml
+    outs:
+      - data/raw/sentinel
+
+  tabular:
+    cmd: python -m src.pipeline --config configs/params.yaml --steps tabular
+    deps:
+      - src/ingestion
+      - data/raw/tabular
+      - configs/params.yaml
+    outs:
+      - data/interim/tabular.csv
+
+  preprocess:
+    cmd: python -m src.pipeline --config configs/params.yaml --steps preprocess
+    deps:
+      - src/preprocessing
+      - data/raw/sentinel
+      - configs/params.yaml
+    outs:
+      - data/interim/ndvi
+
+  validate:
+    cmd: python -m src.pipeline --config configs/params.yaml --steps validate
+    deps:
+      - src/validation
+      - data/raw/sentinel
+      - data/interim/tabular.csv
+      - data/interim/ndvi
+      - configs/params.yaml
+    outs:
+      - reports/quality_raw.json
+
+  align:
+    cmd: python -m src.pipeline --config configs/params.yaml --steps align
+    deps:
+      - src/alignment
+      - data/interim/tabular.csv
+      - data/interim/ndvi
+      - configs/params.yaml
+    outs:
+      - data/processed/dataset.csv
+      - reports/coverage.json
+
+  split:
+    cmd: python -m src.pipeline --config configs/params.yaml --steps split
+    deps:
+      - src/alignment
+      - data/processed/dataset.csv
+      - configs/params.yaml
+    outs:
+      - data/processed/train.csv
+      - data/processed/val.csv
+      - data/processed/test.csv
+
+  fusion:
+    cmd: python -m src.pipeline --config configs/params.yaml --steps fusion
+    deps:
+      - src/fusion
+      - data/processed/train.csv
+      - data/processed/val.csv
+      - data/processed/test.csv
+      - configs/params.yaml
+    outs:
+      - reports/fusion_forward.json
+
+  report:
+    cmd: python -m src.pipeline --config configs/params.yaml --steps report
+    deps:
+      - src/reporting
+      - configs/params.yaml
+    outs:
+      - reports/data_card.md
+      - reports/quality_report.html

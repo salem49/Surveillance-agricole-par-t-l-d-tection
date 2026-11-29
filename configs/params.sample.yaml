@@ -1,0 +1,67 @@
+project:
+  name: rendement-agricole-multimodal-sample
+  seed: 42
+
+paths:
+  raw_images: tests/fixtures/raw/sentinel
+  raw_tabular: tests/fixtures/raw/tabular
+  interim: tests/fixtures/build/interim
+  processed: tests/fixtures/build/processed
+  reports: tests/fixtures/build/reports
+  manifests: tests/fixtures/build/manifests
+
+stac:
+  catalog: https://planetarycomputer.microsoft.com/api/stac/v1
+  collection: sentinel-2-l2a
+  bbox: [9.5, 36.7, 10.3, 37.1]
+  datetime: "2013-01-01/2013-12-31"
+  max_cloud: 20
+  max_items: 1
+  bands: [B04, B08, SCL]
+
+ingest:
+  mode: full
+  workers: 1
+  min_overlap: 0.02
+
+preprocessing:
+  boa_offset: 1000
+  ndvi_gt: 0.4
+  scl_bad: [0, 1, 3, 8, 9, 10, 11]
+  scl_excluded: [2, 6]
+  grid: [2, 2]
+  roi: false
+
+tabular:
+  year_min: 2008
+  year_max: 2013
+  drop_incomplete: true
+
+quality:
+  max_missing_ratio: 0.10
+  max_masked_ratio: 0.60
+  ndvi_mean_range: [-0.2, 1.0]
+  min_rows_per_year: 1
+  require_overlap: true
+
+alignment:
+  image_region: Tunisia
+  keys: [Area, Year]
+
+split:
+  strategy: temporal
+  val_years: [2010, 2011]
+  test_years: [2012, 2013]
+
+fusion:
+  approach: early
+  hidden: 8
+  image_features:
+    [ndvi_mean, ndvi_median, ndvi_p10, ndvi_p90, ndvi_std, frac_ndvi_gt, masked_ratio]
+  tabular_features: [rain_mm, pesticides_t, avg_temp]
+  target: yield_hg_ha
+
+reporting:
+  data_card: tests/fixtures/build/reports/data_card.md
+  stats: tests/fixtures/build/reports/pipeline_stats.json
+  quality_html: tests/fixtures/build/reports/quality_report.html
