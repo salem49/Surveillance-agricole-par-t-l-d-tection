@@ -31,6 +31,10 @@ def validate_config(cfg: Any, source: str = "<mapping>") -> dict[str, Any]:
         "alignment": ("image_region", "keys"),
         "split": ("strategy", "train_years", "val_years", "test_years"),
         "fusion": ("approach", "hidden", "image_features", "tabular_features", "target"),
+        "model": ("latent_dim", "dropout"),
+        "training": ("seeds", "batch_size", "epochs", "learning_rate", "weight_decay",
+                     "early_stopping_patience", "modality_dropout", "num_workers", "device",
+                     "tracking_uri", "tracking_experiment", "scientific_data_approved", "author"),
         "reporting": ("data_card", "stats", "quality_html"),
     }
     for section, keys in required.items():
@@ -182,6 +186,36 @@ def validate_config(cfg: Any, source: str = "<mapping>") -> dict[str, Any]:
         fail("fusion.target", "doit être une chaîne non vide")
     if fusion["target"] in fusion["image_features"] + fusion["tabular_features"]:
         fail("fusion.target", "ne peut pas être utilisé comme caractéristique d'entrée")
+    model = cfg["model"]
+    if not _is_int(model["latent_dim"]) or model["latent_dim"] < 1:
+        fail("model.latent_dim", "doit être un entier positif")
+    if not isinstance(model["dropout"], (int, float)) or isinstance(model["dropout"], bool) or not 0 <= model["dropout"] < 1:
+        fail("model.dropout", "doit être compris dans [0, 1)")
+    training = cfg["training"]
+    if (not isinstance(training["seeds"], list) or not training["seeds"]
+            or any(not _is_int(seed) or seed < 0 for seed in training["seeds"])
+            or len(set(training["seeds"])) != len(training["seeds"])):
+        fail("training.seeds", "doit être une liste non vide de graines entières uniques et non négatives")
+    if training["scientific_data_approved"] and len(training["seeds"]) < 3:
+        fail("training.seeds", "une expérimentation scientifique doit prévoir au moins trois graines")
+    for key in ("batch_size", "epochs", "early_stopping_patience"):
+        if not _is_int(training[key]) or training[key] < 1:
+            fail(f"training.{key}", "doit être un entier positif")
+    if not _is_int(training["num_workers"]) or training["num_workers"] < 0:
+        fail("training.num_workers", "doit être un entier positif ou nul")
+    if not isinstance(training["learning_rate"], (int, float)) or isinstance(training["learning_rate"], bool) or not math.isfinite(training["learning_rate"]) or training["learning_rate"] <= 0:
+        fail("training.learning_rate", "doit être un réel fini strictement positif")
+    if not isinstance(training["weight_decay"], (int, float)) or isinstance(training["weight_decay"], bool) or not math.isfinite(training["weight_decay"]) or training["weight_decay"] < 0:
+        fail("training.weight_decay", "doit être un réel fini positif ou nul")
+    if not isinstance(training["modality_dropout"], (int, float)) or isinstance(training["modality_dropout"], bool) or not 0 <= training["modality_dropout"] < 1:
+        fail("training.modality_dropout", "doit être compris dans [0, 1)")
+    if training["device"] not in ("auto", "cpu", "cuda"):
+        fail("training.device", "doit être 'auto', 'cpu' ou 'cuda'")
+    for key in ("tracking_uri", "tracking_experiment", "author"):
+        if not isinstance(training[key], str) or not training[key].strip():
+            fail(f"training.{key}", "doit être une chaîne non vide")
+    if not isinstance(training["scientific_data_approved"], bool):
+        fail("training.scientific_data_approved", "doit être booléen")
     return cfg
 
 

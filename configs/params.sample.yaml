@@ -62,6 +62,25 @@ fusion:
   tabular_features: [rain_mm, pesticides_t, avg_temp]
   target: yield_hg_ha
 
+model:
+  latent_dim: 8
+  dropout: 0.0
+
+training:
+  seeds: [42]
+  batch_size: 2
+  epochs: 1
+  learning_rate: 0.001
+  weight_decay: 0.0
+  early_stopping_patience: 1
+  modality_dropout: 0.1
+  num_workers: 0
+  device: cpu
+  tracking_uri: sqlite:///tests/fixtures/build/mlflow.db
+  tracking_experiment: rendement-agricole-task4-smoke
+  scientific_data_approved: false
+  author: Medazizhamdi
+
 reporting:
   data_card: tests/fixtures/build/reports/data_card.md
   stats: tests/fixtures/build/reports/pipeline_stats.json

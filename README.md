@@ -80,8 +80,12 @@ Les chemins, seuils et options supportés sont contrôlés au chargement des pro
 ## Étapes du pipeline
 
 ```
-ingest → tabular → preprocess → validate → align → intermodal → split → fusion → report
+ingest → preprocess ─┐
+                     ├→ validate → align → intermodal → split → fusion → train → evaluate → report
+tabular ─────────────┘
 ```
+
+L'orchestrateur Python appelle les étapes selon `ALL_STEPS`; DVC détermine leur exécution selon les dépendances déclarées dans `dvc.yaml`. Le DAG contient onze étapes, dont les nouveaux stages `train` et `evaluate`.
 
 1. **ingest** : recherche STAC (Sentinel-2 L2A), déduplication des versions de traitement d'une même `(tuile MGRS, date)`, choix d'une date commune aux tuiles couvrant la `bbox`, puis téléchargement de la seule fenêtre utile des COG (mode `windowed`) en parallèle — repli automatique sur le téléchargement complet reprenable (HTTP Range) si besoin. Fichiers déjà présents sautés, renommage atomique via `.part`.
 2. **tabular** : normalisation des CSV, filtrage `Element = Yield`, restriction à 1990–2013 (période où pluie/température/pesticides existent), suppression des lignes incomplètes, jointure sur `(Area, Year)`.
@@ -91,9 +95,11 @@ ingest → tabular → preprocess → validate → align → intermodal → spli
 6. **intermodal** : chaque ligne doit porter ses deux modalités, sans valeur non numérique.
 7. **split** : années affectées explicitement (train 1990–2009, validation 2010–2011, test 2012–2013 dans le profil réel). Une année disponible mais non configurée, des périodes qui se chevauchent ou un ordre invalide bloquent le découpage. Une année configurée sans observation est signalée dans `missing_configured_years` sans créer de ligne ; le split continue tant que chaque partition contient des observations réelles. Une partition entièrement vide reste bloquante. Aucune taille minimale scientifique par partition n'est définie.
 8. **fusion** : vérification technique de passe avant sur les fixtures de démonstration. Les poids sont aléatoires ; aucun entraînement, baseline entraînée ni résultat expérimental n'est produit.
-9. **report** : fiche de données Markdown et rapport de qualité HTML.
+9. **train** : quatre modèles indépendants; entraînement réel protégé par l'approbation scientifique et le contrôle intermodal. Le profil sample n'est autorisé qu'en smoke test explicite.
+10. **evaluate** : métriques sur le test verrouillé, avec ablations de modalités pour la fusion à encodeurs séparés.
+11. **report** : fiche de données Markdown et rapport de qualité HTML.
 
-## Fusion retenue
+## Prototype de fusion de la Tâche 3
 
 Le code contient un **prototype technique implémenté** de concaténation précoce au niveau des caractéristiques. Il n'est pas un modèle entraîné :
 
@@ -124,12 +130,13 @@ Pour produire un jeu aligné, deux options :
 1. retélécharger FAOSTAT/Banque mondiale jusqu'à 2023 ;
 2. collecter des images sur la période 1990–2013 (Landsat, Sentinel-2 n'existant qu'à partir de 2015).
 
-## Prochaines étapes (Tâche 4)
+## Tâche 4 — état de l'implémentation
 
-- Ajouter `src/training/` et `src/evaluation/`, puis les étapes `train` et `evaluate` dans `dvc.yaml`.
-- Suivre les expériences avec MLflow (paramètres, métriques, artefacts, modèle enregistré).
-- Remplacer le prototype de fusion précoce par une fusion intermédiaire (encodeur image + encodeur tabulaire, représentations concaténées) dès que le volume d'images le permet.
-- Étudier les ablations : image seule, tableau seul, fusion tardive, fusion précoce.
+Le profil réel prévoit trois graines (42, 43, 44); aucune expérience réelle n'a été exécutée.
+
+Les modules `src/training/` et `src/evaluation/` ajoutent des modèles entraînables image seule, tabulaire seul, concaténation directe et encodeurs séparés avec fusion latente. Le Dataset CSV porte chaque modalité, sa présence, la cible et la clé de l'observation. Les scalers sont ajustés uniquement sur train. L'entraînement sélectionne le checkpoint par MAE de validation et l'évaluation calcule MAE, RMSE et R² sur le test configuré. MLflow enregistre la configuration utile, les empreintes SHA-256, le commit, les courbes et les artefacts. Les étapes `train` et `evaluate` sont déclarées dans le DAG DVC ; le graphe demeure statiquement vérifié et le CLI DVC n'est pas attesté comme exécuté.
+
+**État scientifique : aucun modèle n'a été entraîné ni évalué sur des données agricoles réelles.** `training.scientific_data_approved` vaut `false`. Le smoke test exige explicitement `--smoke-test-only` et le seul profil `configs/params.sample.yaml`; ses sorties portent `synthetic_test_only=true` et `scientific_evaluation=false`. Les nombres qu'il produit ne sont pas des résultats scientifiques. Les sources du dépôt ne couvrent pas des périodes communes et n'établissent pas une unité géographique ou culturale compatible entre images et rendement. Voir [l'architecture Tâche 4](docs/tache4_architecture.md) pour le protocole et les limites.
 
 ## Versionnement des données (DVC)
 
@@ -169,11 +176,11 @@ python scripts/make_sample_data.py
 python -m src.pipeline --config configs/params.sample.yaml --offline
 ```
 
-Le graphe déclare les neuf étapes Python, dont `intermodal`, avec des dépendances et sorties distinctes. Les étapes DVC écrivent des manifestes techniques déterministes. La récupération distante reste non vérifiée tant qu'un remote réel n'a pas été configuré et testé.
+Le graphe déclare onze étapes Python, dont `intermodal`, `train` et `evaluate`, avec des dépendances et sorties distinctes. Les étapes DVC écrivent des manifestes techniques déterministes. La récupération distante reste non vérifiée tant qu'un remote réel n'a pas été configuré et testé.
 
 ## Intégration continue
 
-`.github/workflows/ci.yml` exécute à chaque push : installation, validation des configurations, lint, compilation, génération explicite des fixtures synthétiques, tests techniques puis pipeline hors-ligne sur cet échantillon. Ce workflow ne valide pas la faisabilité scientifique ni un pipeline sur données réelles.
+`.github/workflows/ci.yml` exécute à chaque push : installation, validation des configurations, lint, compilation, génération explicite des fixtures synthétiques, tests techniques puis pipeline hors-ligne sur cet échantillon avec `--smoke-test-only`. Ce workflow ne valide pas la faisabilité scientifique ni un pipeline sur données réelles.
 
 ## Traçabilité
 

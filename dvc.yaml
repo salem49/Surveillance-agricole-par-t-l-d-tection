@@ -190,6 +190,72 @@ stages:
       - reports/stage_stats/fusion.json
       - manifests/stages/fusion.json
 
+  train:
+    cmd: python -m src.pipeline --config configs/params.yaml --steps train --stage-only
+    deps:
+      - src/training
+      - src/fusion/metrics.py
+      - src/config.py
+      - src/errors.py
+      - src/logging_utils.py
+      - src/pipeline.py
+      - data/processed/train.csv
+      - data/processed/val.csv
+      - reports/stage_stats/intermodal.json
+    params:
+      - configs/params.yaml:
+          - paths.processed
+          - paths.reports
+          - project.seed
+          - fusion.hidden
+          - fusion.image_features
+          - fusion.tabular_features
+          - fusion.target
+          - model
+          - training
+    outs:
+      - reports/models
+      - reports/training_summary.json
+      - reports/stage_stats/train.json
+      - manifests/stages/train.json
+    plots:
+      - reports/training_curves.csv:
+          x: epoch
+          y: val_mae_target_units
+          title: Validation MAE per model
+
+  evaluate:
+    cmd: python -m src.pipeline --config configs/params.yaml --steps evaluate --stage-only
+    deps:
+      - src/evaluation
+      - src/training
+      - src/fusion/metrics.py
+      - src/config.py
+      - src/errors.py
+      - src/logging_utils.py
+      - src/pipeline.py
+      - data/processed/test.csv
+      - reports/models
+      - reports/stage_stats/intermodal.json
+    params:
+      - configs/params.yaml:
+          - paths.processed
+          - paths.reports
+          - project.seed
+          - fusion.hidden
+          - fusion.image_features
+          - fusion.tabular_features
+          - fusion.target
+          - model
+          - training
+    metrics:
+      - reports/metrics.json:
+          cache: false
+    outs:
+      - reports/evaluation_summary.json
+      - reports/stage_stats/evaluate.json
+      - manifests/stages/evaluate.json
+
   report:
     cmd: python -m src.pipeline --config configs/params.yaml --steps report --stage-only
     deps:
@@ -206,9 +272,14 @@ stages:
       - reports/stage_stats/intermodal.json
       - reports/stage_stats/split.json
       - reports/stage_stats/fusion.json
+      - reports/stage_stats/train.json
+      - reports/stage_stats/evaluate.json
       - reports/quality_raw.json
       - reports/coverage.json
       - reports/fusion_forward.json
+      - reports/training_summary.json
+      - reports/training_curves.csv
+      - reports/evaluation_summary.json
     params:
       - configs/params.yaml:
           - project.name

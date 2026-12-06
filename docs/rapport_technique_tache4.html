@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8"><title>Surveillance agricole par télédétection - Tâche 4</title>
+<style>
+@page { size: A4; margin: 17mm 18mm 17mm 18mm; }
+* { box-sizing: border-box; }
+body { margin: 0; color: #203247; font: 10.5pt/1.45 "Aptos", "Arial", sans-serif; }
+.page { position: relative; min-height: 263mm; page-break-after: always; padding-bottom: 12mm; }
+.page:last-child { page-break-after: auto; }
+.brand { color: #58728e; text-transform: uppercase; letter-spacing: 1.4px; font-size: 8pt; }
+h1 { color: #173553; font: bold 28pt/1.12 Georgia, serif; margin: 24mm 0 8mm; }
+h2 { color: #173553; font: bold 19pt/1.2 Georgia, serif; margin: 0 0 5mm; border-bottom: 1px solid #a9bfd2; padding-bottom: 3mm; }
+h3 { color: #176b67; font-size: 11pt; margin: 5mm 0 2mm; }
+p { margin: 0 0 3.2mm; }
+ul, ol { margin: 2mm 0 4mm; padding-left: 6mm; }
+li { margin-bottom: 1.4mm; }
+.sub { font-size: 13pt; color: #55718c; max-width: 145mm; }
+.authors { margin-top: 18mm; padding: 6mm; background: #eef4f7; border-left: 3px solid #247f78; }
+.note { padding: 4mm; background: #fff5df; border-left: 3px solid #d39222; margin: 4mm 0; }
+.good { padding: 4mm; background: #eaf5f2; border-left: 3px solid #247f78; margin: 4mm 0; }
+table { width: 100%; border-collapse: collapse; font-size: 8.4pt; margin: 3mm 0 4mm; }
+th { background: #173553; color: white; text-align: left; }
+th, td { padding: 2.2mm; border: 1px solid #c5d1dc; vertical-align: top; }
+tr:nth-child(even) td { background: #f3f7f9; }
+pre { white-space: pre-wrap; background: #eef3f6; padding: 4mm; border-radius: 2mm; font: 8.5pt/1.35 Consolas, monospace; }
+.equation { text-align: center; font: 12pt Georgia, serif; color: #173553; padding: 3mm; }
+.footer { position: absolute; bottom: 0; left: 0; right: 0; border-top: 1px solid #c6d2dd; padding-top: 2mm; color: #71869a; font-size: 8pt; display: flex; justify-content: space-between; }
+.small { font-size: 8.5pt; color: #52687b; }
+a { color: #176b67; text-decoration: none; overflow-wrap: anywhere; }
+@media screen { body { background: #e7edf1; } .page { width: 210mm; min-height: 297mm; padding: 17mm 18mm; margin: 8mm auto; background: white; box-shadow: 0 2mm 6mm #9baab5; } .footer { left: 18mm; right: 18mm; bottom: 17mm; } }
+</style></head>
+<body>
+<section class="page">
+<div class="brand">Surveillance agricole · Tâche 4</div>
+<h1>Architecture d’apprentissage et d’évaluation multimodale</h1>
+<p class="sub">Rapport technique sur les modèles, l’entraînement contrôlé, l’évaluation et les limites des données disponibles.</p>
+<div class="authors"><b>Auteurs</b><br>Mohamed Aziz Hamdi<br>Salem Meriah<br><br><b>Établissement</b><br>Université Sesame</div>
+<div style="margin-top:24mm"><h3>Implémentation livrée</h3><p>Les branches image seule, tabulaire seule et deux variantes de fusion sont implémentées. L’entraînement et l’évaluation sont reliés aux étapes Python et au graphe DVC. Un smoke test technique sur données synthétiques vérifie leur exécution. Aucune expérience scientifique sur des données agricoles compatibles n’est rapportée.</p></div>
+<div class="note"><b>Limite déterminante.</b> Les rendements tabulaires s’arrêtent en 2013, les images configurées concernent 2023 et aucun raster Sentinel-2 réel n’est présent dans le dépôt. La représentativité de l’emprise locale de Tunis pour les rendements nationaux par culture n’est pas démontrée. Les sorties du smoke test ne sont donc pas des résultats agronomiques.</div>
+<div class="footer"><span>Université Sesame · Projet de télédétection</span><span>Rapport technique Tâche 4 · 06 décembre 2026</span></div>
+</section>
+
+<section class="page">
+<div class="brand">01 · Objectif et faisabilité scientifique</div><h2>Données disponibles et périmètre expérimental</h2>
+<p>La tâche vise à prédire un rendement agricole à partir d’informations tabulaires et d’observations d’imagerie. L’architecture logicielle peut traiter ces deux modalités, mais leur présence dans un même dépôt ne prouve pas qu’elles décrivent les mêmes unités géographiques, cultures et périodes.</p>
+<table><tr><th>Élément</th><th>État documenté</th><th>Conséquence</th></tr>
+<tr><td>Rendements et variables tabulaires</td><td>CSV historique 1990-2013; l’année 2003 est absente.</td><td>Découpage temporel contrôlable, mais absence d’alignement image pour cette période.</td></tr>
+<tr><td>Sentinel-2</td><td>Configuration 2023; aucun raster réel dans le dépôt.</td><td>Extraction image réelle impossible à vérifier ici.</td></tr>
+<tr><td>Géographie et cultures</td><td>Emprise locale de Tunis comparée à des rendements nationaux par culture.</td><td>Unité de prédiction et représentativité non justifiées.</td></tr>
+<tr><td>Caractéristiques d’image</td><td>Sept statistiques NDVI agrégées par scène/emprise.</td><td>Non spécifiques à chaque culture; leur duplication entre cultures serait invalide.</td></tr></table>
+<div class="note"><b>Règle scientifique conservée.</b> Aucun rapprochement artificiel de dates ou de lieux n’est fait. Les contrôles DataOps existants restent en amont de l’entraînement, et `training.scientific_data_approved` est à `false` dans le profil réel.</div>
+<p>Un entraînement valide exige une unité d’observation définie, des rendements et covariables à la même granularité que les caractéristiques image, des périodes compatibles, une clé d’association justifiable et des sources documentées. Ces éléments ne sont pas disponibles aujourd’hui.</p>
+<p>Le découpage temporel configuré pour les rendements (train 1990-2009, validation 2010-2011, test 2012-2013) sert uniquement à vérifier l’affectation chronologique des lignes historiques. Il ne rapproche pas ces périodes des scènes de 2023 et ne peut donc pas établir la validité d’une fusion multimodale.</p>
+<p>Le problème précède le choix du réseau : une erreur de jointure ou un décalage spatial pourrait faire apprendre au modèle une relation qui n’existe pas. Les filtres logiciels ne remplacent pas une justification agronomique de l’échelle spatiale, de la culture et de la période observée.</p>
+<div class="footer"><span>Contexte scientifique</span><span>2 / 9</span></div>
+</section>
+
+<section class="page">
+<div class="brand">02 · Données et dataset multimodal</div><h2>Dataset, échantillon et préparation</h2>
+<p>Le chargeur `MultimodalCSVDataset` lit un split CSV produit par DataOps. Chaque observation contient les sept caractéristiques image configurées, les trois variables tabulaires, la cible de rendement et la clé `(Area, Item, Year)`. Il renvoie aussi un masque de présence `[image, tabulaire]` et alimente le `DataLoader` PyTorch [3].</p>
+<h3>Modalités absentes</h3>
+<p>Une modalité entièrement vide est représentée par un vecteur nul accompagné d’un masque à zéro. Une modalité partiellement renseignée, une cible absente, une valeur non numérique ou non finie provoque une erreur explicite. Une ligne sans aucune modalité est rejetée. Aucun remplissage arbitraire n’est appliqué.</p>
+<h3>Prétraitement sans fuite</h3>
+<p>Les moyennes et écarts-types des variables sont estimés exclusivement sur les observations train où chaque modalité est présente. Les mêmes scalers transforment validation et test. La cible est standardisée avec train pour optimiser la perte, puis les prédictions sont reconverties dans l’unité `hg/ha`. Les paramètres de normalisation sont stockés avec chaque checkpoint.</p>
+<div class="good"><b>Découpage.</b> Aucune nouvelle séparation aléatoire n’est créée dans le code T4. Les fichiers temporels `train.csv`, `val.csv` et `test.csv` sont ceux produits par l’étape `split` du pipeline T3. Le découpage historique reste un contrôle de routage temporel et ne valide pas un dataset agricole multimodal.</div>
+<p>Les paramètres sont définis dans les configurations existantes : colonnes image et tabulaires, cible, taille latente, dropout, hyperparamètres, graines, appareil et URI de suivi. Le profil synthétique reste isolé dans `tests/fixtures/`.</p>
+<p>Les colonnes `Area`, `Item` et `Year` identifient la ligne mais ne sont pas envoyées au MLP comme variables catégorielles. Les entrées explicatives sont exclusivement les colonnes listées dans la configuration. La cible n’est pas incluse dans ces listes et le chargeur exige des valeurs finies. Il n’effectue aucune imputation partielle.</p>
+<p>La CI peut générer un petit jeu technique de six scènes et un CSV synthétique explicitement réservé aux tests. Cette fixture vérifie les fichiers, les contrôles et les interfaces de tenseurs. Elle ne représente pas une série satellite réelle ni des observations agricoles.</p>
+<div class="footer"><span>Dataset et prétraitement</span><span>3 / 9</span></div>
+</section>
+
+<section class="page">
+<div class="brand">03 · Architectures et méthodes de fusion</div><h2>Quatre modèles indépendants</h2>
+<table><tr><th>Modèle</th><th>Entrées et calcul</th><th>Statut</th></tr>
+<tr><td>Image seule</td><td>MLP sur les sept variables image standardisées; masque de présence appliqué à l’entrée.</td><td>Entraînable; baseline autonome.</td></tr>
+<tr><td>Tabulaire seul</td><td>MLP sur les trois covariables tabulaires standardisées.</td><td>Entraînable; baseline autonome.</td></tr>
+<tr><td>Fusion simple</td><td>Concaténation des entrées normalisées, plus deux indicateurs de présence, puis MLP.</td><td>Fusion précoce au niveau des caractéristiques.</td></tr>
+<tr><td>Fusion sélectionnée</td><td>Un encodeur MLP par modalité; concaténation latente, masques et tête de régression.</td><td>Candidate intermédiaire correspondant à la proposition architecturale de Tâche 3; non validée empiriquement.</td></tr></table>
+<p>Pour les encodeurs séparés, les représentations latentes sont `zᵢ = fᵢ(xᵢ)` et `zₜ = fₜ(xₜ)`. Si une branche manque, un vecteur appris remplace sa représentation. Le modèle transmet `[zᵢ, zₜ, mᵢ, mₜ]` à la tête de régression. Ce paramètre manquant est entraînable, contrairement au masque nul du prototype NumPy de Tâche 3.</p>
+<h3>Méthodes non implémentées</h3>
+<p>La fusion tardive par combinaison de prédictions, l’attention intermodale et les Gated Multimodal Units (GMU) ne sont pas codées. La littérature décrit plusieurs familles de représentation, alignement et fusion; cela ne prouve pas qu’une méthode est supérieure pour ces données [1, 2].</p>
+<p>Les baselines utilisent des modules et poids distincts, mais partagent les mêmes observations et le protocole temporel. L’augmentation par effacement d’une modalité est appliquée uniquement dans la boucle train; elle n’altère pas les données de validation ou test.</p>
+<p>Avec les tailles réelles de configuration, la fusion simple reçoit 7 + 3 variables et deux masques. La fusion sélectionnée encode chaque branche dans une représentation latente de dimension 16, les concatène avec les deux masques, puis applique une tête de régression. Le MLP de la baseline tabulaire utilise seulement trois colonnes; celui de la baseline image utilise seulement sept statistiques pré-calculées.</p>
+<p>La fusion simple est le point de comparaison minimal car elle apprend conjointement sur les vecteurs d’entrée concaténés. Les encodeurs séparés permettent une transformation propre à chaque modalité avant la combinaison. Une fusion tardive combinerait les prédictions autonomes après entraînement; elle n’est pas implémentée. Les GMU apprennent des portes multiplicatives entre modalités; elles ne sont ni implémentées ni comparées ici [1, 2].</p>
+<div class="footer"><span>Architectures</span><span>4 / 9</span></div>
+</section>
+
+<section class="page">
+<div class="brand">04 · Entraînement et reproductibilité</div><h2>Une boucle contrôlée, conditionnée par les données</h2>
+<p>Chaque variante minimise la MSE sur la cible standardisée, avec AdamW. L’arrêt anticipé surveille le MAE de validation dans l’unité de rendement et conserve le checkpoint au meilleur score de validation.</p>
+<div class="equation">L<sub>MSE</sub> = (1 / N) Σ<sub>i</sub> (ŷ<sub>i</sub> − y<sub>i</sub>)²</div>
+<ol><li>Charger uniquement les splits existants et vérifier leurs colonnes, valeurs et masques.</li><li>Ajuster les scalers sur train, puis initialiser un modèle indépendant pour chaque variante et graine.</li><li>Entraîner avec mélange de batches du seul ensemble train; appliquer le dropout de modalité sur les lignes où les deux branches sont présentes.</li><li>Mesurer le MAE sur validation à chaque époque et arrêter après la patience configurée.</li><li>Sauvegarder le meilleur état et les statistiques de préparation dans `reports/models/seed_<graine>/`.</li></ol>
+<p>La configuration expérimentale réelle prévoit les graines 42, 43 et 44. L’évaluation expose les scores par graine et leur moyenne/écart-type d’échantillon. Cette dispersion ne constitue pas un test de significativité. Le profil smoke n’exécute qu’une graine.</p>
+<p>Le profil réel configure au plus 100 époques, des batches de 64, un taux d’apprentissage de 0,001, un weight decay de 0,0001, une patience de 12 époques et un dropout de modalité de 0,1. Ces valeurs préparent le protocole; elles ne sont pas validées par une expérience réelle et peuvent être choisies uniquement sur validation après constitution du jeu compatible.</p>
+<p>Les sorties de suivi consignent le temps d’entraînement, la mémoire RSS maximale échantillonnée et la mémoire CUDA maximale lorsqu’un GPU est utilisé. La mesure RSS est échantillonnée au fil des batches; elle n’est pas un profilage mémoire exhaustif.</p>
+<h3>Garde anti-entraînement scientifique</h3>
+<p>Le mode standard refuse les données lorsque l’approbation reste désactivée, lorsque le profil sample est utilisé ou lorsque le rapport du contrôle intermodal est absent, vide ou en échec. Le mode smoke exige `--smoke-test-only`, la configuration sample exacte et des chemins sous `tests/fixtures/`.</p>
+<div class="footer"><span>Entraînement</span><span>5 / 9</span></div>
+</section>
+
+<section class="page">
+<div class="brand">05 · Évaluation et métriques</div><h2>Test verrouillé et ablations de modalités</h2>
+<p>La commande d’évaluation recharge chaque checkpoint et son scaler, puis prédit les mêmes lignes de `test.csv`. Les modèles image seule, tabulaire seule, fusion simple et fusion sélectionnée sont évalués selon la même partition. Pour la fusion à encodeurs séparés, deux scénarios supplémentaires masquent respectivement l’image ou les variables tabulaires.</p>
+<table><tr><th>Métrique</th><th>Définition</th><th>Lecture</th></tr>
+<tr><td>MAE</td><td>(1/N) Σ |y − ŷ|</td><td>Erreur absolue moyenne, en `hg/ha`.</td></tr>
+<tr><td>RMSE</td><td>√[(1/N) Σ (y − ŷ)²]</td><td>Erreur quadratique moyenne, plus sensible aux grandes erreurs, en `hg/ha`.</td></tr>
+<tr><td>R²</td><td>1 − Σ(y − ŷ)² / Σ(y − ȳ)²</td><td>Sans unité; `null` si la variance cible du test est nulle.</td></tr></table>
+<p>`evaluation_summary.json` comprend les métriques par modèle, par graine et par scénario, avec résumés moyens et écarts-types. `metrics.json` contient uniquement des valeurs numériques agrégées destinées à DVC; les informations de provenance et le drapeau du smoke test restent dans le résumé complet et les tags MLflow. Les empreintes du test, de la configuration et le commit sont conservés pour la traçabilité. Aucune métrique issue du test ne sert au réglage des hyperparamètres.</p>
+<div class="note"><b>Résultats disponibles :</b> aucun score scientifique. Les calculs du smoke test sur quelques lignes générées servent seulement à vérifier les formes, l’écriture des artefacts, les unités et le chemin de code. Le rapport ne reprend pas leurs valeurs comme performances.</div>
+<p>Les métriques sont implémentées et les tests contrôlés vérifient leurs équations. Leur capacité à mesurer une prédiction agricole reste non évaluée faute de données compatibles.</p>
+<p>Les prédictions de chaque graine sont calculées séparément sur les mêmes observations de test. L’agrégation descriptive ne fusionne pas les observations entre graines. R² est omis du fichier métrique numérique quand il est indéfini sur une cible constante; le résumé complet conserve la valeur `null`.</p>
+<div class="footer"><span>Protocole d’évaluation</span><span>6 / 9</span></div>
+</section>
+
+<section class="page">
+<div class="brand">06 · DataOps, DVC et suivi d’expérience</div><h2>Orchestration et traçabilité</h2>
+<p>Les nouvelles étapes se placent après les contrôles T3 :</p>
+<pre>ingest → preprocess ─┐
+                       ├→ validate → align → intermodal → split → fusion → train → evaluate → report
+tabular ────────────────┘
+                                       barrière   splits  checkpoint   test
+</pre>
+<p>Le pipeline Python appelle les étapes dans la séquence explicitée par `ALL_STEPS`. Le DAG DVC impose son ordre d’exécution via les dépendances : train consomme les splits et la sortie de la barrière intermodale; evaluate consomme le test et les checkpoints; report consomme les résumés des étapes. Les dépendances et sorties DVC sont vérifiées par un test statique. Le CLI DVC n’a pas été exécuté dans cet environnement.</p>
+<p>MLflow utilise une base SQLite locale configurée dans YAML. Les runs enregistrent les hyperparamètres, graines, commit, SHA-256 des CSV et de la configuration, métriques par époque, checkpoints et rapports. Le suivi est intégré dans le code et le smoke test l’a exercé localement; aucun serveur ou secret distant n’est configuré.</p>
+<p>DVC déclare les courbes d’apprentissage comme sortie plot et `reports/metrics.json` comme sortie métrique sans cache. Le résumé complet est conservé dans `reports/evaluation_summary.json`. Les artefacts de modèle sont déclarés en sortie de train. Il n’y a pas de remote DVC ni de version de données distante à récupérer.</p>
+<div class="good"><b>Ce qui est vérifié.</b> Structure YAML, correspondance des étapes Python/DVC via tests, dépendances et sorties déclarées, empreintes générées au runtime, et suivi local MLflow lors du smoke test. Cela ne vaut pas `dvc repro`, récupération distante ni exécution CI hébergée.</div>
+<p>Les stages `train` et `evaluate` héritent des paramètres modèles, graines et apprentissage depuis YAML. Train dépend de `train.csv`, `val.csv` et du manifeste de validation intermodale; evaluate dépend de `test.csv` et des checkpoints. Le stage `report` reçoit les statistiques des étapes précédentes. La liste des stages Python et DVC est comparée par test statique; l’ordonnancement déclaré reste distinct de l’ordre d’appel séquentiel de Python.</p>
+<p>MLflow est configuré avec une URI SQLite locale [4]. Aucun identifiant de serveur n’est requis. Les runs du smoke test portent explicitement des tags synthétiques. Les données, modèles et rapports sont enregistrés comme artefacts; aucun modèle n’est publié dans un registre distant.</p>
+<p>La syntaxe DVC expose métriques et courbes d’apprentissage à des fins de comparaison de runs [5]. Ces vues n’ont pas été générées par le CLI dans cette vérification.</p>
+<div class="footer"><span>Orchestration et suivi</span><span>7 / 9</span></div>
+</section>
+
+<section class="page">
+<div class="brand">07 · Vérifications et état de réalisation</div><h2>Ce qui a été exécuté</h2>
+<table><tr><th>Vérification</th><th>Résultat</th><th>Portée</th></tr>
+<tr><td>`pytest -q -rs` avec Python 3.13</td><td>69 réussis; 6 ignorés.</td><td>Tests unitaires, gradients, formes, masque, split DVC statique et smoke synthétique du train/evaluate.</td></tr>
+<tr><td>`compileall -q src tests scripts`</td><td>Réussi.</td><td>Compilation syntaxique.</td></tr>
+<tr><td>Configurations YAML</td><td>Chargement réel et sample réussi.</td><td>Validation du nouveau schéma et des graines.</td></tr>
+<tr><td>`git diff --check`</td><td>Réussi.</td><td>Aucun problème d’espacement du patch.</td></tr>
+<tr><td>Ruff</td><td>Non exécuté; indisponible.</td><td>Lint automatisé non confirmé.</td></tr>
+<tr><td>DVC CLI</td><td>Non exécuté; indisponible.</td><td>Validation statique seulement.</td></tr>
+<tr><td>Pipeline géospatial sample</td><td>Non exécuté ici.</td><td>`rasterio` absent; six tests géospatiaux ignorés.</td></tr></table>
+<p>Le smoke test autonome de train/evaluate s’exécute sur des CSV synthétiques explicitement créés dans un test, avec une graine et de petits volumes. Les résultats sont marqués `synthetic_test_only=true` et `scientific_evaluation=false`. Il vérifie les chemins de code et artefacts, pas la qualité de prévision.</p>
+<p>Les six tests ignorés concernent l’ingestion géospatiale, NDVI, pipeline sample, une vérification de fusion sur fixtures et deux contrôles d’images. Ils sont ignorés à la collecte lorsque `rasterio` manque. Aucun test n’a échoué dans cette vérification. Le workflow GitHub Actions n’a pas été déclenché depuis cette session.</p>
+<h3>Vérifications non exécutées</h3>
+<p>Les six tests ignorés et l’absence de `rasterio` empêchent l’exécution locale du pipeline géospatial sample. Ruff et le CLI DVC sont absents de l’environnement; leurs commandes n’ont pas été lancées. Aucune exécution CI hébergée n’a été observée. Le dépôt ne contient pas de source multimodale réelle compatible, donc aucun résultat de performance agricole ne peut y être calculé.</p>
+<div class="footer"><span>Vérifications opérationnelles</span><span>8 / 9</span></div>
+</section>
+
+<section class="page">
+<div class="brand">08 · Limites, plan expérimental et références</div><h2>Protocole d’une expérience sur données compatibles</h2>
+<ol><li>Acquérir des images et rendements dont les années et l’emprise sont compatibles et documentées.</li><li>Définir précisément l’unité d’observation, la culture, le domaine spatial et la règle de jointure.</li><li>Vérifier la provenance, licence, qualité raster, CRS, résolution, masque nuages/NoData et clés d’alignement.</li><li>Faire passer les contrôles bloquants puis examiner les effectifs et les partitions temporelles train/validation/test.</li><li>Approuver explicitement le jeu de données, exécuter au moins trois graines et conserver le test verrouillé.</li><li>Comparer les quatre modèles sur les mêmes observations, analyser les ablations et la variation inter-graine, puis rédiger les résultats avec limites et incertitudes.</li></ol>
+<p>L’architecture actuelle est une base technique entraînable, pas un système de télédétection agronomique validé. La branche « image » travaille sur des statistiques dérivées, pas sur des images brutes. L’emplacement local de Tunis et les rendements nationaux par culture limitent actuellement toute inférence scientifique.</p>
+<h3>Références</h3>
+<p class="small">[1] Baltrušaitis, T., Ahuja, C., Morency, L.-P. “Multimodal Machine Learning: A Survey and Taxonomy.” IEEE TPAMI 41(2), 423-443, 2019. DOI: <a href="https://doi.org/10.1109/TPAMI.2018.2798607">10.1109/TPAMI.2018.2798607</a>.</p>
+<p class="small">[2] Arevalo Ovalle, J. E., Solorio, T., Montes-y-Gómez, M., González, F. A. “Gated Multimodal Units for Information Fusion.” ICLR 2017. <a href="https://arxiv.org/abs/1702.01992">arXiv:1702.01992</a>.</p>
+<p class="small">[3] Documentation PyTorch, `torch.utils.data`: <a href="https://docs.pytorch.org/docs/stable/data.html">docs.pytorch.org/docs/stable/data.html</a>.</p>
+<p class="small">[4] Documentation MLflow Tracking: <a href="https://mlflow.org/docs/latest/tracking/">mlflow.org/docs/latest/tracking</a>.</p>
+<p class="small">[5] Documentation DVC, métriques, paramètres et plots: <a href="https://doc.dvc.org/start/data-pipelines/metrics-parameters-plots">dvc.org/doc/start/data-pipelines/metrics-parameters-plots</a>.</p>
+<div class="footer"><span>Conclusion · aucune performance scientifique annoncée</span><span>9 / 9</span></div>
+</section>
+</body></html>

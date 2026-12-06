@@ -64,6 +64,25 @@ fusion:
   tabular_features: [rain_mm, pesticides_t, avg_temp]
   target: yield_hg_ha
 
+model:
+  latent_dim: 16
+  dropout: 0.1
+
+training:
+  seeds: [42, 43, 44]
+  batch_size: 64
+  epochs: 100
+  learning_rate: 0.001
+  weight_decay: 0.0001
+  early_stopping_patience: 12
+  modality_dropout: 0.1
+  num_workers: 0
+  device: auto
+  tracking_uri: sqlite:///mlflow.db
+  tracking_experiment: rendement-agricole-task4
+  scientific_data_approved: false
+  author: Medazizhamdi
+
 reporting:
   data_card: reports/data_card.md
   stats: reports/pipeline_stats.json

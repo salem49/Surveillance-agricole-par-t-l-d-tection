@@ -21,6 +21,6 @@ def sample_cfg():
 def sample_run(sample_cfg):
     from src.pipeline import ALL_STEPS, run_pipeline
 
-    status, payload = run_pipeline(sample_cfg, ALL_STEPS, offline=True)
+    status, payload = run_pipeline(sample_cfg, ALL_STEPS, offline=True, smoke_test_only=True)
     assert status == "success", payload.get("error")
     return payload["stages"]

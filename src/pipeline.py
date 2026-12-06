@@ -13,6 +13,8 @@ from src.alignment.split import temporal_split, write_splits
 from src.config import load_config, path_of
 from src.errors import QualityGateError
 from src.fusion.early_fusion import run_fusion_check
+from src.training.engine import train as train_models
+from src.evaluation.engine import evaluate as evaluate_models
 from src.ingestion.image import ingest_images
 from src.ingestion.tabular import ingest_tabular
 from src.logging_utils import Manifest, StatsRecorder, get_logger
@@ -26,7 +28,7 @@ from src.validation.checks import (
 
 ALL_STEPS = [
     "ingest", "tabular", "preprocess", "validate",
-    "align", "intermodal", "split", "fusion", "report",
+    "align", "intermodal", "split", "fusion", "train", "evaluate", "report",
 ]
 
 
@@ -54,6 +56,11 @@ def _stage_inputs(cfg: dict, step: str) -> list[Path]:
         return [config_path, processed / "dataset.csv"]
     if step == "fusion":
         return [config_path, processed / "train.csv", processed / "val.csv", processed / "test.csv"]
+    if step == "train":
+        return [config_path, processed / "train.csv", processed / "val.csv",
+                path_of(cfg, "paths.reports") / "stage_stats" / "intermodal.json"]
+    if step == "evaluate":
+        return [config_path, processed / "test.csv", path_of(cfg, "paths.reports") / "models" / "selected_fusion.pt"]
     if step == "report":
         return [config_path, *sorted(
             path for path in (path_of(cfg, "paths.reports") / "stage_stats").glob("*.json")
@@ -97,6 +104,7 @@ def _read_rows(path: Path) -> list[dict[str, str]]:
 
 def run_pipeline(
     cfg: dict, steps: list[str], offline: bool, write_run_metadata: bool = True,
+    smoke_test_only: bool = False,
 ) -> tuple[str, dict[str, Any]]:
     log = get_logger()
     stats = StatsRecorder(path_of(cfg, "reporting.stats"))
@@ -139,6 +147,10 @@ def run_pipeline(
                 result["outputs"] = write_splits(cfg, splits)
             elif step == "fusion":
                 result = run_fusion_check(cfg)
+            elif step == "train":
+                result = train_models(cfg, smoke_test_only=smoke_test_only)
+            elif step == "evaluate":
+                result = evaluate_models(cfg, smoke_test_only=smoke_test_only)
             elif step == "report":
                 prior_stats = _load_stage_stats(cfg)
                 missing_stats = [name for name in ALL_STEPS[:-1] if name not in prior_stats]
@@ -211,6 +223,10 @@ def main(argv: list[str] | None = None) -> int:
         "--stage-only", action="store_true",
         help="Mode DVC : ne pas écrire les artefacts globaux de manifeste/statistiques",
     )
+    parser.add_argument(
+        "--smoke-test-only", action="store_true",
+        help="Autorise train/evaluate uniquement avec le profil synthétique de test",
+    )
     args = parser.parse_args(argv)
 
     cfg = load_config(args.config)
@@ -220,7 +236,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(f"Étapes inconnues : {unknown}")
 
     status, _ = run_pipeline(
-        cfg, steps, offline=args.offline, write_run_metadata=not args.stage_only
+        cfg, steps, offline=args.offline, write_run_metadata=not args.stage_only,
+        smoke_test_only=args.smoke_test_only,
     )
     return 0 if status == "success" else 1
 

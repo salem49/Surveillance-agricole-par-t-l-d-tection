@@ -26,4 +26,4 @@ jobs:
       - name: Tests techniques unitaires et géospatiaux synthétiques
         run: python -m pytest -q
       - name: Pipeline technique hors-ligne sur fixtures synthétiques
-        run: python -m src.pipeline --config configs/params.sample.yaml --offline
+        run: python -m src.pipeline --config configs/params.sample.yaml --offline --smoke-test-only

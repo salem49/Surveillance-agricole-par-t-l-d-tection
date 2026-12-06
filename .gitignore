@@ -11,5 +11,9 @@ data/interim/
 data/processed/
 reports/
 manifests/
+models/
+mlruns/
+mlflow.db
+mlflow.db-*
 tests/fixtures/build/
 tests/fixtures/raw/
