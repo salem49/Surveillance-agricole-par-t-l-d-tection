@@ -35,6 +35,11 @@ def ingest_tabular(cfg: dict) -> dict[str, Any]:
     interim = path_of(cfg, "paths.interim")
     interim.mkdir(parents=True, exist_ok=True)
 
+    required_files = ("yield.csv", "rainfall.csv", "temp.csv", "pesticides.csv")
+    missing_files = [name for name in required_files if not (raw / name).is_file()]
+    if missing_files:
+        raise QualityGateError(f"Fichiers tabulaires sources absents dans {raw}: {missing_files}")
+
     yields = _read_csv(raw / "yield.csv")
     rains = _read_csv(raw / "rainfall.csv")
     temps = _read_csv(raw / "temp.csv")

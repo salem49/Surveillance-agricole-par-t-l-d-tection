@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 from typing import Any
 
@@ -10,14 +11,190 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def _is_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def validate_config(cfg: Any, source: str = "<mapping>") -> dict[str, Any]:
+    """Validate the supported configuration contract before any pipeline work."""
+    if not isinstance(cfg, dict):
+        raise ValueError(f"Configuration invalide : {source} doit contenir un mapping YAML")
+
+    required = {
+        "project": ("name", "seed"),
+        "paths": ("raw_images", "raw_tabular", "interim", "processed", "reports", "manifests"),
+        "stac": ("catalog", "collection", "bbox", "datetime", "max_cloud", "max_items", "bands"),
+        "ingest": ("mode", "workers", "min_overlap"),
+        "preprocessing": ("boa_offset", "ndvi_gt", "scl_bad", "scl_excluded", "grid", "roi"),
+        "tabular": ("year_min", "year_max", "drop_incomplete"),
+        "quality": ("max_missing_ratio", "max_masked_ratio", "ndvi_mean_range", "min_rows_per_year", "require_overlap"),
+        "alignment": ("image_region", "keys"),
+        "split": ("strategy", "train_years", "val_years", "test_years"),
+        "fusion": ("approach", "hidden", "image_features", "tabular_features", "target"),
+        "reporting": ("data_card", "stats", "quality_html"),
+    }
+    for section, keys in required.items():
+        value = cfg.get(section)
+        if not isinstance(value, dict):
+            raise ValueError(f"Configuration invalide : section '{section}' absente ou non-mapping")
+        missing = [key for key in keys if key not in value]
+        if missing:
+            raise ValueError(f"Configuration invalide : clés absentes dans '{section}' : {missing}")
+
+    def fail(path: str, expected: str) -> None:
+        raise ValueError(f"Configuration invalide : '{path}' {expected}")
+
+    for key in required["paths"]:
+        value = cfg["paths"][key]
+        if not isinstance(value, str) or not value.strip():
+            fail(f"paths.{key}", "doit être un chemin non vide")
+    for key in ("data_card", "stats", "quality_html"):
+        value = cfg["reporting"][key]
+        if not isinstance(value, str) or not value.strip():
+            fail(f"reporting.{key}", "doit être un chemin non vide")
+
+    if not isinstance(cfg["project"]["name"], str) or not cfg["project"]["name"].strip():
+        fail("project.name", "doit être une chaîne non vide")
+    if not _is_int(cfg["project"]["seed"]) or cfg["project"]["seed"] < 0:
+        fail("project.seed", "doit être un entier positif ou nul")
+    stac = cfg["stac"]
+    if not isinstance(stac["catalog"], str) or not stac["catalog"].startswith(("https://", "http://")):
+        fail("stac.catalog", "doit être une URL HTTP(S)")
+    if not isinstance(stac["collection"], str) or not stac["collection"].strip():
+        fail("stac.collection", "doit être une chaîne non vide")
+    bbox = stac["bbox"]
+    if (not isinstance(bbox, list) or len(bbox) != 4
+            or any(not isinstance(x, (int, float)) or isinstance(x, bool) for x in bbox)):
+        fail("stac.bbox", "doit contenir quatre coordonnées numériques")
+    west, south, east, north = bbox
+    if not (-180 <= west < east <= 180 and -90 <= south < north <= 90):
+        fail("stac.bbox", "doit être une emprise WGS84 valide")
+    if not isinstance(stac["datetime"], str) or "/" not in stac["datetime"]:
+        fail("stac.datetime", "doit être un intervalle temporel STAC")
+    try:
+        start, end = stac["datetime"].split("/", 1)
+        from datetime import date
+        date.fromisoformat(start[:10])
+        date.fromisoformat(end[:10])
+        if date.fromisoformat(start[:10]) > date.fromisoformat(end[:10]):
+            fail("stac.datetime", "doit être chronologique")
+    except (ValueError, TypeError):
+        fail("stac.datetime", "doit contenir deux dates ISO valides")
+    if (not isinstance(stac["bands"], list)
+            or any(not isinstance(band, str) for band in stac["bands"])
+            or set(stac["bands"]) != {"B04", "B08", "SCL"}
+            or len(stac["bands"]) != 3):
+        fail("stac.bands", "doit être exactement [B04, B08, SCL] pour le prétraitement actuel")
+    if not _is_int(stac["max_items"]) or stac["max_items"] < 1:
+        fail("stac.max_items", "doit être un entier positif")
+    for key in ("max_cloud",):
+        if not isinstance(stac[key], (int, float)) or isinstance(stac[key], bool) or not 0 <= stac[key] <= 100:
+            fail(f"stac.{key}", "doit être compris entre 0 et 100")
+
+    ingest = cfg["ingest"]
+    if ingest["mode"] not in ("full", "windowed"):
+        fail("ingest.mode", "doit valoir 'full' ou 'windowed'")
+    if not _is_int(ingest["workers"]) or ingest["workers"] < 1:
+        fail("ingest.workers", "doit être un entier positif")
+    if (not isinstance(ingest["min_overlap"], (int, float))
+            or isinstance(ingest["min_overlap"], bool)
+            or not math.isfinite(ingest["min_overlap"])
+            or not 0 <= ingest["min_overlap"] <= 1):
+        fail("ingest.min_overlap", "doit être compris entre 0 et 1")
+
+    preprocessing = cfg["preprocessing"]
+    if (not isinstance(preprocessing["boa_offset"], (int, float))
+            or isinstance(preprocessing["boa_offset"], bool)
+            or not math.isfinite(preprocessing["boa_offset"])):
+        fail("preprocessing.boa_offset", "doit être numérique")
+    if (not isinstance(preprocessing["ndvi_gt"], (int, float))
+            or isinstance(preprocessing["ndvi_gt"], bool)
+            or not math.isfinite(preprocessing["ndvi_gt"])
+            or not -1 <= preprocessing["ndvi_gt"] <= 1):
+        fail("preprocessing.ndvi_gt", "doit être compris entre -1 et 1")
+    for key in ("scl_bad", "scl_excluded"):
+        values = preprocessing[key]
+        if (not isinstance(values, list) or any(not _is_int(v) or not 0 <= v <= 11 for v in values)
+                or len(values) != len(set(values))):
+            fail(f"preprocessing.{key}", "doit être une liste sans doublons de classes SCL 0–11")
+    grid = preprocessing["grid"]
+    if not isinstance(grid, list) or len(grid) != 2 or any(not _is_int(x) or x < 1 for x in grid):
+        fail("preprocessing.grid", "doit contenir deux entiers positifs")
+    if not isinstance(preprocessing["roi"], bool):
+        fail("preprocessing.roi", "doit être booléen")
+
+    tabular = cfg["tabular"]
+    if not all(_is_int(tabular[k]) for k in ("year_min", "year_max")) or tabular["year_min"] > tabular["year_max"]:
+        fail("tabular.year_min/year_max", "doivent être des entiers ordonnés")
+    if not isinstance(tabular["drop_incomplete"], bool):
+        fail("tabular.drop_incomplete", "doit être booléen")
+    quality = cfg["quality"]
+    for key in ("max_missing_ratio", "max_masked_ratio"):
+        if not isinstance(quality[key], (int, float)) or isinstance(quality[key], bool) or not 0 <= quality[key] <= 1:
+            fail(f"quality.{key}", "doit être compris entre 0 et 1")
+    bounds = quality["ndvi_mean_range"]
+    if (not isinstance(bounds, list) or len(bounds) != 2
+            or any(not isinstance(x, (int, float)) for x in bounds)
+            or not -1 <= bounds[0] < bounds[1] <= 1):
+        fail("quality.ndvi_mean_range", "doit être un intervalle croissant dans [-1, 1]")
+    if not _is_int(quality["min_rows_per_year"]) or quality["min_rows_per_year"] < 1:
+        fail("quality.min_rows_per_year", "doit être un entier positif")
+    if not isinstance(quality["require_overlap"], bool):
+        fail("quality.require_overlap", "doit être booléen")
+
+    alignment = cfg["alignment"]
+    if not isinstance(alignment["image_region"], str) or not alignment["image_region"].strip():
+        fail("alignment.image_region", "doit être une chaîne non vide")
+    if alignment["keys"] != ["Area", "Year"]:
+        fail("alignment.keys", "doit actuellement être exactement ['Area', 'Year']")
+
+    split = cfg["split"]
+    if split["strategy"] != "temporal":
+        fail("split.strategy", "la seule stratégie implémentée est 'temporal'")
+    for key in ("train_years", "val_years", "test_years"):
+        if not isinstance(split[key], list) or any(not _is_int(y) for y in split[key]):
+            fail(f"split.{key}", "doit être une liste d'années entières")
+        if not split[key] or len(split[key]) != len(set(split[key])):
+            fail(f"split.{key}", "doit être non vide et sans doublons")
+    year_sets = {key: set(split[key]) for key in ("train_years", "val_years", "test_years")}
+    for left, right in (("train_years", "val_years"), ("train_years", "test_years"), ("val_years", "test_years")):
+        if year_sets[left] & year_sets[right]:
+            fail(f"split.{left}/{right}", "ne doivent pas se chevaucher")
+    if not (max(year_sets["train_years"]) < min(year_sets["val_years"])
+            and max(year_sets["val_years"]) < min(year_sets["test_years"])):
+        fail("split.train_years/val_years/test_years", "doivent être strictement chronologiques")
+    configured_years = split["train_years"] + split["val_years"] + split["test_years"]
+    if any(year < tabular["year_min"] or year > tabular["year_max"] for year in configured_years):
+        fail("split.val_years/test_years", "doivent appartenir à la période tabulaire configurée")
+
+    fusion = cfg["fusion"]
+    if fusion["approach"] != "early":
+        fail("fusion.approach", "le prototype disponible implémente uniquement 'early'")
+    if not _is_int(fusion["hidden"]) or fusion["hidden"] < 1:
+        fail("fusion.hidden", "doit être un entier positif")
+    for key in ("image_features", "tabular_features"):
+        values = fusion[key]
+        if not isinstance(values, list) or not values or any(not isinstance(v, str) or not v for v in values):
+            fail(f"fusion.{key}", "doit être une liste non vide de noms de colonnes")
+        if len(set(values)) != len(values):
+            fail(f"fusion.{key}", "ne doit pas contenir de doublons")
+    if not isinstance(fusion["target"], str) or not fusion["target"].strip():
+        fail("fusion.target", "doit être une chaîne non vide")
+    if fusion["target"] in fusion["image_features"] + fusion["tabular_features"]:
+        fail("fusion.target", "ne peut pas être utilisé comme caractéristique d'entrée")
+    return cfg
+
+
 def load_config(path: str | Path | None = None) -> dict[str, Any]:
     cfg_path = Path(path) if path else ROOT / "configs" / "params.yaml"
     if not cfg_path.is_absolute():
         cfg_path = ROOT / cfg_path
-    with cfg_path.open(encoding="utf-8") as fh:
-        cfg = yaml.safe_load(fh)
-    if not isinstance(cfg, dict):
-        raise ValueError(f"Configuration invalide : {cfg_path}")
+    try:
+        with cfg_path.open(encoding="utf-8") as fh:
+            cfg = yaml.safe_load(fh)
+    except yaml.YAMLError as exc:
+        raise ValueError(f"YAML invalide dans {cfg_path}: {exc}") from exc
+    validate_config(cfg, str(cfg_path))
     cfg["_config_path"] = str(cfg_path)
     return cfg
 

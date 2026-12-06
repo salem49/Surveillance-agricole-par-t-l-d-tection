@@ -1,79 +1,227 @@
 stages:
   ingest:
-    cmd: python -m src.pipeline --config configs/params.yaml --steps ingest
+    cmd: python -m src.pipeline --config configs/params.yaml --steps ingest --stage-only
     deps:
       - src/ingestion
-      - configs/params.yaml
+      - src/config.py
+      - src/errors.py
+      - src/logging_utils.py
+      - src/pipeline.py
+    params:
+      - configs/params.yaml:
+          - paths.raw_images
+          - stac.catalog
+          - stac.collection
+          - stac.bbox
+          - stac.datetime
+          - stac.max_cloud
+          - stac.max_items
+          - stac.bands
+          - ingest.mode
+          - ingest.workers
+          - ingest.min_overlap
     outs:
       - data/raw/sentinel
+      - reports/stage_stats/ingest.json
+      - manifests/stages/ingest.json
 
   tabular:
-    cmd: python -m src.pipeline --config configs/params.yaml --steps tabular
+    cmd: python -m src.pipeline --config configs/params.yaml --steps tabular --stage-only
     deps:
       - src/ingestion
+      - src/config.py
+      - src/errors.py
+      - src/logging_utils.py
+      - src/pipeline.py
       - data/raw/tabular
-      - configs/params.yaml
+    params:
+      - configs/params.yaml:
+          - paths.raw_tabular
+          - paths.interim
+          - tabular
     outs:
       - data/interim/tabular.csv
+      - reports/stage_stats/tabular.json
+      - manifests/stages/tabular.json
 
   preprocess:
-    cmd: python -m src.pipeline --config configs/params.yaml --steps preprocess
+    cmd: python -m src.pipeline --config configs/params.yaml --steps preprocess --stage-only
     deps:
       - src/preprocessing
+      - src/config.py
+      - src/errors.py
+      - src/logging_utils.py
+      - src/pipeline.py
       - data/raw/sentinel
-      - configs/params.yaml
+    params:
+      - configs/params.yaml:
+          - paths.raw_images
+          - paths.interim
+          - stac.bbox
+          - alignment.image_region
+          - preprocessing
     outs:
       - data/interim/ndvi
+      - reports/stage_stats/preprocess.json
+      - manifests/stages/preprocess.json
 
   validate:
-    cmd: python -m src.pipeline --config configs/params.yaml --steps validate
+    cmd: python -m src.pipeline --config configs/params.yaml --steps validate --stage-only
     deps:
       - src/validation
+      - src/config.py
+      - src/errors.py
+      - src/logging_utils.py
+      - src/pipeline.py
       - data/raw/sentinel
+      - data/raw/tabular
       - data/interim/tabular.csv
       - data/interim/ndvi
-      - configs/params.yaml
+    params:
+      - configs/params.yaml:
+          - paths.raw_images
+          - paths.raw_tabular
+          - paths.interim
+          - paths.reports
+          - stac.bands
+          - quality
+          - tabular.year_min
+          - tabular.year_max
     outs:
       - reports/quality_raw.json
+      - reports/stage_stats/validate.json
+      - manifests/stages/validate.json
 
   align:
-    cmd: python -m src.pipeline --config configs/params.yaml --steps align
+    cmd: python -m src.pipeline --config configs/params.yaml --steps align --stage-only
     deps:
       - src/alignment
+      - src/config.py
+      - src/errors.py
+      - src/logging_utils.py
+      - src/pipeline.py
       - data/interim/tabular.csv
-      - data/interim/ndvi
-      - configs/params.yaml
+      - data/interim/ndvi/image_features.csv
+      - reports/stage_stats/validate.json
+    params:
+      - configs/params.yaml:
+          - paths.interim
+          - paths.processed
+          - paths.reports
+          - alignment.keys
+          - quality.require_overlap
+          - quality.min_rows_per_year
     outs:
       - data/processed/dataset.csv
       - reports/coverage.json
+      - reports/stage_stats/align.json
+      - manifests/stages/align.json
+
+  intermodal:
+    cmd: python -m src.pipeline --config configs/params.yaml --steps intermodal --stage-only
+    deps:
+      - src/validation
+      - src/config.py
+      - src/errors.py
+      - src/logging_utils.py
+      - src/pipeline.py
+      - data/processed/dataset.csv
+    params:
+      - configs/params.yaml:
+          - paths.processed
+          - alignment.image_region
+          - tabular.year_min
+          - tabular.year_max
+          - fusion.image_features
+          - fusion.tabular_features
+          - fusion.target
+    outs:
+      - reports/stage_stats/intermodal.json
+      - manifests/stages/intermodal.json
 
   split:
-    cmd: python -m src.pipeline --config configs/params.yaml --steps split
+    cmd: python -m src.pipeline --config configs/params.yaml --steps split --stage-only
     deps:
       - src/alignment
+      - src/validation
+      - src/config.py
+      - src/errors.py
+      - src/logging_utils.py
+      - src/pipeline.py
       - data/processed/dataset.csv
-      - configs/params.yaml
+      - reports/stage_stats/intermodal.json
+    params:
+      - configs/params.yaml:
+          - paths.processed
+          - split.strategy
+          - split.train_years
+          - split.val_years
+          - split.test_years
     outs:
       - data/processed/train.csv
       - data/processed/val.csv
       - data/processed/test.csv
+      - reports/stage_stats/split.json
+      - manifests/stages/split.json
 
   fusion:
-    cmd: python -m src.pipeline --config configs/params.yaml --steps fusion
+    cmd: python -m src.pipeline --config configs/params.yaml --steps fusion --stage-only
     deps:
       - src/fusion
+      - src/config.py
+      - src/errors.py
+      - src/logging_utils.py
+      - src/pipeline.py
       - data/processed/train.csv
       - data/processed/val.csv
       - data/processed/test.csv
-      - configs/params.yaml
+    params:
+      - configs/params.yaml:
+          - paths.processed
+          - paths.reports
+          - project.seed
+          - fusion.approach
+          - fusion.hidden
+          - fusion.image_features
+          - fusion.tabular_features
+          - fusion.target
     outs:
       - reports/fusion_forward.json
+      - reports/stage_stats/fusion.json
+      - manifests/stages/fusion.json
 
   report:
-    cmd: python -m src.pipeline --config configs/params.yaml --steps report
+    cmd: python -m src.pipeline --config configs/params.yaml --steps report --stage-only
     deps:
       - src/reporting
-      - configs/params.yaml
+      - src/config.py
+      - src/errors.py
+      - src/logging_utils.py
+      - src/pipeline.py
+      - reports/stage_stats/ingest.json
+      - reports/stage_stats/tabular.json
+      - reports/stage_stats/preprocess.json
+      - reports/stage_stats/validate.json
+      - reports/stage_stats/align.json
+      - reports/stage_stats/intermodal.json
+      - reports/stage_stats/split.json
+      - reports/stage_stats/fusion.json
+      - reports/quality_raw.json
+      - reports/coverage.json
+      - reports/fusion_forward.json
+    params:
+      - configs/params.yaml:
+          - project.name
+          - project.seed
+          - paths.reports
+          - reporting
+          - preprocessing
+          - tabular
+          - fusion.target
+          - quality
     outs:
       - reports/data_card.md
       - reports/quality_report.html
+      - reports/pipeline_stats.json
+      - reports/stage_stats/report.json
+      - manifests/stages/report.json

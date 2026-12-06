@@ -19,8 +19,11 @@ IMAGE_COLUMNS = [
 
 
 def _read_rows(path: Path) -> list[dict[str, str]]:
-    with path.open(encoding="utf-8-sig", newline="") as fh:
-        return list(csv.DictReader(fh))
+    try:
+        with path.open(encoding="utf-8-sig", newline="") as fh:
+            return list(csv.DictReader(fh))
+    except OSError as exc:
+        raise QualityGateError(f"Fichier requis pour l'alignement absent ou illisible : {path}") from exc
 
 
 def _mean(values: list[float]) -> float:
@@ -31,28 +34,51 @@ def join_rows(
     tabular: list[dict[str, Any]],
     images: list[dict[str, Any]],
     require_overlap: bool = True,
+    area_key: str = "Area",
+    year_key: str = "Year",
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Jointure pure (testable) ; lève QualityGateError si aucun recouvrement."""
     grouped: dict[tuple[str, int], list[dict[str, Any]]] = defaultdict(list)
-    for row in images:
-        grouped[(row["area"], int(row["year"]))].append(row)
+    try:
+        for row in images:
+            grouped[(row[area_key.lower()], int(row[year_key.lower()]))].append(row)
+    except (KeyError, TypeError, ValueError) as exc:
+        raise QualityGateError(f"Clé ou date image invalide pour l'alignement: {exc}") from exc
+
+    crops_by_area_year: dict[tuple[str, int], set[str]] = defaultdict(set)
+    try:
+        for row in tabular:
+            crops_by_area_year[(row[area_key], int(row[year_key]))].add(str(row.get("Item", "")))
+    except (KeyError, TypeError, ValueError) as exc:
+        raise QualityGateError(f"Clé ou date tabulaire invalide pour l'alignement: {exc}") from exc
+    for key, crops in crops_by_area_year.items():
+        candidates = grouped.get(key, [])
+        if len(crops) > 1 and any("Item" not in image for image in candidates):
+            raise QualityGateError(
+                f"Caractéristiques image non spécifiques à la culture pour {key}; "
+                "refus de les dupliquer entre plusieurs cultures"
+            )
 
     merged: list[dict[str, Any]] = []
     matched_years: set[int] = set()
     for row in tabular:
-        key = (row["Area"], int(row["Year"]))
+        try:
+            key = (row[area_key], int(row[year_key]))
+        except (KeyError, TypeError, ValueError) as exc:
+            raise QualityGateError(f"Clé tabulaire invalide pour l'alignement: {exc}") from exc
         candidates = grouped.get(key)
+        if candidates and any("Item" in image for image in candidates):
+            candidates = [image for image in candidates if image.get("Item") == row.get("Item")]
         if not candidates:
             continue
-        merged.append(
-            {
-                **row,
-                **{
-                    column: round(_mean([float(item[column]) for item in candidates]), 4)
-                    for column in IMAGE_COLUMNS
-                },
+        try:
+            image_features = {
+                column: round(_mean([float(item[column]) for item in candidates]), 4)
+                for column in IMAGE_COLUMNS
             }
-        )
+        except (KeyError, TypeError, ValueError) as exc:
+            raise QualityGateError(f"Caractéristique image invalide pour la clé {key}: {exc}") from exc
+        merged.append({**row, **image_features})
         matched_years.add(int(row["Year"]))
 
     coverage = {
@@ -62,13 +88,15 @@ def join_rows(
         "matched_years": sorted(matched_years),
         "tabular_years": sorted({int(row["Year"]) for row in tabular}),
         "image_years": sorted({int(row["year"]) for row in images}),
+        "tabular_areas": sorted({str(row[area_key]) for row in tabular}),
+        "image_areas": sorted({str(row[area_key.lower()]) for row in images}),
     }
     if require_overlap and not merged:
         raise QualityGateError(
-            "Aucun recouvrement temporel entre l'image et le tableau : "
+            "Aucune correspondance intermodale exacte : "
+            f"zones image {coverage['image_areas']} vs zones tabulaires {coverage['tabular_areas']}; "
             f"années image {coverage['image_years']} vs années tabulaires "
-            f"{coverage['tabular_years'][:3]}...{coverage['tabular_years'][-3:]}. "
-            "Collecter FAOSTAT jusqu'à l'année des images (ou des images sur la période tabulaire)."
+            f"{coverage['tabular_years'][:3]}...{coverage['tabular_years'][-3:]}."
         )
     return merged, coverage
 
@@ -81,25 +109,37 @@ def align_modalities(cfg: dict) -> dict[str, Any]:
     processed.mkdir(parents=True, exist_ok=True)
     reports.mkdir(parents=True, exist_ok=True)
 
+    # Never leave a previous successful join in place when the current inputs do not align.
+    target = processed / "dataset.csv"
+    target.unlink(missing_ok=True)
+    coverage_path = reports / "coverage.json"
+    coverage_path.unlink(missing_ok=True)
+
     tabular = _read_rows(interim / "tabular.csv")
     images = _read_rows(interim / "ndvi" / "image_features.csv")
-    tabular_rows = [
-        {
-            "Area": row["Area"],
-            "Item": row["Item"],
-            "Year": int(row["Year"]),
-            "yield_hg_ha": float(row["yield_hg_ha"]),
-            "rain_mm": float(row["rain_mm"]),
-            "pesticides_t": float(row["pesticides_t"]),
-            "avg_temp": float(row["avg_temp"]),
-        }
-        for row in tabular
-    ]
+    tabular_rows = []
+    for index, row in enumerate(tabular, start=2):
+        try:
+            tabular_rows.append({
+                "Area": row["Area"],
+                "Item": row["Item"],
+                "Year": int(row["Year"]),
+                "yield_hg_ha": float(row["yield_hg_ha"]),
+                "rain_mm": float(row["rain_mm"]),
+                "pesticides_t": float(row["pesticides_t"]),
+                "avg_temp": float(row["avg_temp"]),
+            })
+        except (KeyError, TypeError, ValueError) as exc:
+            raise QualityGateError(f"Ligne tabulaire invalide pour l'alignement ({index}): {exc}") from exc
 
     merged, coverage = join_rows(
-        tabular_rows, images, require_overlap=False
+        tabular_rows,
+        images,
+        require_overlap=False,
+        area_key=get(cfg, "alignment.keys")[0],
+        year_key=get(cfg, "alignment.keys")[1],
     )
-    (reports / "coverage.json").write_text(
+    coverage_path.write_text(
         json.dumps(coverage, indent=2, ensure_ascii=False), encoding="utf-8"
     )
 
@@ -107,7 +147,9 @@ def align_modalities(cfg: dict) -> dict[str, Any]:
         if get(cfg, "quality.require_overlap"):
             tabular_years = coverage["tabular_years"]
             raise QualityGateError(
-                "Aucun recouvrement temporel entre l'image et le tableau : "
+                "Aucune correspondance intermodale exacte : "
+                f"zones image {coverage['image_areas']} vs zones tabulaires "
+                f"{sorted({row['Area'] for row in tabular_rows})}; "
                 f"années image {coverage['image_years']} vs années tabulaires "
                 f"{tabular_years[:3]}...{tabular_years[-3:]}. "
                 "Collecter FAOSTAT jusqu'à l'année des images "
@@ -119,7 +161,6 @@ def align_modalities(cfg: dict) -> dict[str, Any]:
         "Area", "Item", "Year", "yield_hg_ha", "rain_mm", "pesticides_t", "avg_temp",
         *IMAGE_COLUMNS,
     ]
-    target = processed / "dataset.csv"
     with target.open("w", encoding="utf-8", newline="") as fh:
         writer = csv.DictWriter(fh, fieldnames=columns, extrasaction="ignore")
         writer.writeheader()

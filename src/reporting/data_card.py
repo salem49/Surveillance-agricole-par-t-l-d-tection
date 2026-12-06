@@ -18,7 +18,9 @@ def _md_table(headers: list[str], rows: list[list[Any]]) -> str:
     return "\n".join(lines)
 
 
-def data_card(cfg: dict, stats: dict[str, Any], status: str) -> str:
+def data_card(
+    cfg: dict, stats: dict[str, Any], status: str, generated_at: str | None = None,
+) -> str:
     ingest = stats.get("ingest", {})
     tabular = stats.get("tabular", {})
     preprocess = stats.get("preprocess", {})
@@ -26,11 +28,11 @@ def data_card(cfg: dict, stats: dict[str, Any], status: str) -> str:
     split = stats.get("split", {})
 
     sources = [
-        ["Image", "Sentinel-2 L2A (ESA / Copernicus, via Microsoft Planetary Computer)",
-         "Copernicus Open Access (libre)", f"{ingest.get('scenes', '?')} scène(s)",
+        ["Image", "Sentinel-2 L2A via STAC (source configurée ; fichiers bruts absents)",
+         "Licence non documentée dans les fichiers disponibles", f"{ingest.get('scenes', '?')} scène(s)",
          f"{preprocess.get('year_min', '?')}–{preprocess.get('year_max', '?')}"],
-        ["Tabulaire", "FAOSTAT (rendement, pesticides) + Banque mondiale (pluie, température)",
-         "CC BY 4.0", f"{tabular.get('rows', '?')} lignes",
+        ["Tabulaire", "Sources FAOSTAT / Banque mondiale attendues ; CSV bruts non fournis",
+         "Provenance et licence à vérifier pour le fichier local", f"{tabular.get('rows', '?')} lignes",
          f"{tabular.get('year_min', '?')}–{tabular.get('year_max', '?')}"],
     ]
 
@@ -48,9 +50,10 @@ def data_card(cfg: dict, stats: dict[str, Any], status: str) -> str:
         ["Taille train / val / test", json.dumps(split.get("sizes", {}))],
     ]
 
+    generated = generated_at or datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')
     return f"""# Fiche de données — {get(cfg, 'project.name')}
 
-Généré le {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')} — statut du pipeline : **{status}**.
+Généré le {generated} — statut du pipeline : **{status}**.
 
 ## Sources
 
@@ -79,17 +82,17 @@ Généré le {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')} — sta
 
 ## Biais et limites connus
 
-- **Couverture géographique** : une seule tuile (Tunis), donc un seul pays — pas de généralisation spatiale.
+- **Couverture géographique** : une emprise locale autour de Tunis ne représente pas automatiquement les surfaces agricoles de toute la Tunisie.
 - **Recouvrement temporel** : images {preprocess.get('year_min', '?')}–{preprocess.get('year_max', '?')}
   vs tableau {tabular.get('year_min', '?')}–{tabular.get('year_max', '?')} ; si l'intersection est vide,
   aucune ligne ne peut être alignée.
-- **Granularité** : NDVI agrégé à l'échelle de la tuile, alors que le rendement est national.
+- **Granularité** : NDVI agrégé sur une emprise locale, alors que le rendement est national et propre à une culture ; l'alignement est scientifiquement bloqué.
 - **Nuages** : `eo:cloud_cover` filtre la scène entière, pas la parcelle ; le masque `SCL` corrige au mieux.
 - **Offset L2A** : sans soustraction de {get(cfg, 'preprocessing.boa_offset')}, le NDVI est biaisé.
 
 ## Versionnement et reproductibilité
 
-- Code : Git. Données brutes et artefacts : DVC (`dvc.yaml`).
+- Code : Git. Le pipeline DVC est déclaré dans `dvc.yaml`, mais le dépôt ne contient pas de remote configuré ni de données brutes suivies permettant une récupération distante.
 - Paramètres : `{Path(cfg['_config_path']).name}` (aucun chemin ni seuil codé en dur).
 - Graine aléatoire : {get(cfg, 'project.seed')}.
 """
@@ -121,10 +124,23 @@ th{{background:#f3f4f6}}code{{font-size:12px}}
 </body></html>"""
 
 
-def generate_reports(cfg: dict, stats: dict[str, Any], status: str) -> dict[str, str]:
-    card_path = path_of(cfg, "paths.reports") / "data_card.md"
-    html_path = path_of(cfg, "paths.reports") / "quality_report.html"
+def generate_reports(
+    cfg: dict, stats: dict[str, Any], status: str, generated_at: str | None = None,
+) -> dict[str, str]:
+    card_path = path_of(cfg, "reporting.data_card")
+    html_path = path_of(cfg, "reporting.quality_html")
+    stats_path = path_of(cfg, "reporting.stats")
     card_path.parent.mkdir(parents=True, exist_ok=True)
-    card_path.write_text(data_card(cfg, stats, status), encoding="utf-8")
+    html_path.parent.mkdir(parents=True, exist_ok=True)
+    stats_path.parent.mkdir(parents=True, exist_ok=True)
+    card_path.write_text(data_card(cfg, stats, status, generated_at), encoding="utf-8")
     html_path.write_text(quality_html(cfg, stats, status), encoding="utf-8")
-    return {"data_card": str(card_path), "quality_html": str(html_path)}
+    stats_path.write_text(
+        json.dumps({"stages": stats, "status": status}, indent=2, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    return {
+        "data_card": str(card_path),
+        "quality_html": str(html_path),
+        "stats": str(stats_path),
+    }

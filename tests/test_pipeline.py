@@ -1,6 +1,11 @@
 import csv
 
-from src.config import path_of
+import pytest
+
+pytest.importorskip("rasterio", reason="pipeline sample nécessite les dépendances géospatiales")
+
+from src.config import path_of  # noqa: E402
+from src.pipeline import run_pipeline  # noqa: E402
 
 
 def _rows(path):
@@ -24,9 +29,9 @@ def test_sample_pipeline_builds_all_artifacts(sample_cfg, sample_run):
     assert (reports / "fusion_forward.json").exists()
 
     stats = sample_run
-    assert stats["tabular"]["rows"] == 12
-    assert stats["align"]["rows"] == 12
-    assert stats["split"]["sizes"] == {"train": 4, "val": 4, "test": 4}
+    assert stats["tabular"]["rows"] == 6
+    assert stats["align"]["rows"] == 6
+    assert stats["split"]["sizes"] == {"train": 2, "val": 2, "test": 2}
 
 
 def test_manifest_is_written(sample_cfg):
@@ -36,3 +41,16 @@ def test_manifest_is_written(sample_cfg):
     content = files[-1].read_text(encoding="utf-8")
     assert '"status": "success"' in content
     assert '"git_commit"' in content
+
+
+def test_targeted_stage_does_not_generate_reports(sample_cfg, sample_run, monkeypatch):
+    import src.pipeline as pipeline_module
+
+    def unexpected_report(*args, **kwargs):
+        raise AssertionError("un ciblage d'étape ne doit pas générer les rapports globaux")
+
+    monkeypatch.setattr(pipeline_module, "generate_reports", unexpected_report)
+    status, payload = run_pipeline(
+        sample_cfg, ["intermodal"], offline=True, write_run_metadata=False
+    )
+    assert status == "success", payload

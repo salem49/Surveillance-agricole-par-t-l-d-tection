@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import importlib.metadata
 import shutil
 import subprocess
 import sys
@@ -34,16 +35,13 @@ def get_logger(name: str = "pipeline") -> logging.Logger:
 
 
 def fingerprint(path: Path) -> dict[str, Any]:
-    """Empreinte rapide : taille + hash des 1ers et derniers Mo."""
+    """Return a SHA-256 digest over the complete file contents."""
     path = Path(path)
     size = path.stat().st_size
     digest = hashlib.sha256()
-    digest.update(str(size).encode())
     with path.open("rb") as fh:
-        digest.update(fh.read(1024 * 1024))
-        if size > 2 * 1024 * 1024:
-            fh.seek(-1024 * 1024, 2)
-            digest.update(fh.read(1024 * 1024))
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            digest.update(chunk)
     return {"name": path.name, "bytes": size, "sha256": digest.hexdigest()}
 
 
@@ -79,10 +77,19 @@ class Manifest:
     def __init__(self, directory: Path, config_path: str):
         self.directory = Path(directory)
         self.run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        self._fingerprints: dict[str, dict[str, Any]] = {}
+        self._fingerprints[str(Path(config_path).resolve())] = fingerprint(Path(config_path))
+        packages = {}
+        for package in ("numpy", "rasterio", "PyYAML", "pystac-client", "planetary-computer", "requests"):
+            try:
+                packages[package] = importlib.metadata.version(package)
+            except importlib.metadata.PackageNotFoundError:
+                packages[package] = None
         self.payload: dict[str, Any] = {
             "run_id": self.run_id,
             "started_at": datetime.now(timezone.utc).isoformat(),
-            "config": fingerprint(Path(config_path)),
+            "config": {"path": str(Path(config_path).resolve()), **self._fingerprints[str(Path(config_path).resolve())]},
+            "runtime": {"python": sys.version.split()[0], "packages": packages},
             "git_commit": git_commit(),
             "status": "running",
             "inputs": [],
@@ -90,10 +97,58 @@ class Manifest:
         }
 
     def add_input(self, path: Path) -> None:
-        self.payload["inputs"].append(fingerprint(path))
+        path = Path(path)
+        resolved = str(path.resolve())
+        if any(item.get("path") == resolved for item in self.payload["inputs"]):
+            return
+        self.payload["inputs"].append({"path": resolved, **self._fingerprint(path)})
 
-    def stage(self, name: str, **stats: Any) -> None:
-        self.payload["stages"][name] = stats
+    def _fingerprint(self, path: Path) -> dict[str, Any]:
+        resolved = str(Path(path).resolve())
+        if resolved not in self._fingerprints:
+            self._fingerprints[resolved] = fingerprint(Path(path))
+        return self._fingerprints[resolved]
+
+    def stage(self, name: str, inputs: list[Path] | None = None, **stats: Any) -> None:
+        files = []
+        for path in inputs or []:
+            path = Path(path)
+            if path.is_file():
+                files.append({"path": str(path.resolve()), **self._fingerprint(path)})
+        self.payload["stages"][name] = {"inputs": files, **stats}
+
+    def write_stage(self, name: str, inputs: list[Path], stats: dict[str, Any]) -> Path:
+        """Write deterministic per-stage provenance for DVC-cached executions."""
+        files = []
+        for path in inputs:
+            path = Path(path)
+            if not path.is_file():
+                continue
+            try:
+                display_path = path.resolve().relative_to(ROOT).as_posix()
+            except ValueError:
+                display_path = path.name
+            files.append({"path": display_path, **self._fingerprint(path)})
+        config_payload = dict(self.payload["config"])
+        try:
+            config_payload["path"] = Path(config_payload["path"]).resolve().relative_to(ROOT).as_posix()
+        except ValueError:
+            config_payload["path"] = Path(config_payload["path"]).name
+        payload = {
+            "stage": name,
+            "config": config_payload,
+            "git_commit": self.payload["git_commit"],
+            "runtime": self.payload["runtime"],
+            "inputs": files,
+            "result": stats,
+        }
+        target = self.directory / "stages" / f"{name}.json"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(
+            json.dumps(payload, sort_keys=True, indent=2, ensure_ascii=False),
+            encoding="utf-8",
+        )
+        return target
 
     def finish(self, status: str) -> Path:
         self.payload["status"] = status

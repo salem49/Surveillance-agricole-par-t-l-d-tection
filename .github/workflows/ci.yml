@@ -15,9 +15,15 @@ jobs:
           cache: pip
       - name: Installer les dépendances
         run: pip install -r requirements.txt
-      - name: Vérifier la syntaxe
+      - name: Vérifier les configurations YAML
+        run: python -c "from src.config import load_config; load_config('configs/params.yaml'); load_config('configs/params.sample.yaml')"
+      - name: Lint
+        run: ruff check src tests scripts --select E,F --ignore E501
+      - name: Compiler les sources
         run: python -m compileall -q src tests scripts
-      - name: Tests unitaires et de données
+      - name: Générer les fixtures synthétiques de test
+        run: python scripts/make_sample_data.py
+      - name: Tests techniques unitaires et géospatiaux synthétiques
         run: python -m pytest -q
-      - name: Pipeline complet sur échantillon
+      - name: Pipeline technique hors-ligne sur fixtures synthétiques
         run: python -m src.pipeline --config configs/params.sample.yaml --offline

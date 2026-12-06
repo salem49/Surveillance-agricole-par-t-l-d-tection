@@ -1,9 +1,12 @@
 import json
 
 import numpy as np
-import rasterio
+import pytest
 
-from src.config import path_of
+pytest.importorskip("rasterio", reason="dépendance géospatiale requise")
+import rasterio  # noqa: E402
+
+from src.config import path_of  # noqa: E402
 
 
 def test_ndvi_raster_is_bounded_and_masked(sample_cfg, sample_run):
@@ -28,5 +31,5 @@ def test_ndvi_raster_is_bounded_and_masked(sample_cfg, sample_run):
 
 def test_offsets_and_cloud_mask_reduce_valid_pixels(sample_cfg, sample_run):
     coverage = sample_run["align"]["coverage"]
-    assert coverage["matched_rows"] == 12
+    assert coverage["matched_rows"] == 6
     assert coverage["image_years"] == [2008, 2009, 2010, 2011, 2012, 2013]

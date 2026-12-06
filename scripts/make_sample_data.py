@@ -1,4 +1,4 @@
-"""Génère un mini jeu de données de test (profil sample) : 6 scènes + 4 CSV."""
+"""Génère des fixtures synthétiques techniques : 6 scènes et 4 CSV, sans valeur scientifique."""
 
 from __future__ import annotations
 
@@ -62,7 +62,9 @@ def _tabular() -> None:
         "Domain Code", "Domain", "Area Code", "Area", "Element Code", "Element",
         "Item Code", "Item", "Year Code", "Year", "Unit", "Value",
     ]
-    items = {"Maize": 56, "Wheat": 15}
+    # One crop per synthetic area-year keeps the fixture from implying that
+    # one image feature vector is valid for several crop-specific yield rows.
+    items = {"Maize": 56}
     yield_rows = []
     for year in YEARS:
         for name, code in items.items():

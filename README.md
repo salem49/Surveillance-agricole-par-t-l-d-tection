@@ -60,7 +60,7 @@ src/
   validation/       # contrôles qualité bloquants
   preprocessing/    # NDVI, masque SCL, statistiques
   alignment/        # jointure inter-modalités, découpage temporel
-  fusion/           # prototype de fusion précoce + baselines
+  fusion/           # prototype de passe avant, sans entraînement
   reporting/        # fiche de données + rapport qualité HTML
   pipeline.py       # orchestration en une commande
 tests/              # tests unitaires, de données et de fuite
@@ -73,9 +73,9 @@ Makefile            # raccourcis
 ## Profils de configuration
 
 - `configs/params.yaml` : données réelles (Tunis, 2023 ; tableau 1990–2013).
-- `configs/params.sample.yaml` : jeu synthétique de 6 scènes et 12 lignes, utilisé par les tests et la CI.
+- `configs/params.sample.yaml` : fixtures synthétiques de 6 scènes et 6 lignes, utilisées uniquement pour des tests techniques. Elles ne valident aucune hypothèse scientifique et ne constituent pas des données agricoles réelles.
 
-Aucun chemin, seuil ou paramètre n'est codé en dur : tout passe par le YAML.
+Les chemins, seuils et options supportés sont contrôlés au chargement des profils YAML.
 
 ## Étapes du pipeline
 
@@ -89,13 +89,13 @@ ingest → tabular → preprocess → validate → align → intermodal → spli
 4. **validate** : schéma, doublons, valeurs manquantes, dimensions et projection des images, plage du NDVI, taux de pixels masqués. Un échec arrête le pipeline.
 5. **align** : jointure stricte sur `(Area, Year)` ; rapport de couverture dans `reports/coverage.json`.
 6. **intermodal** : chaque ligne doit porter ses deux modalités, sans valeur non numérique.
-7. **split** : découpage temporel (validation 2010–2011, test 2012–2013), contrôle d'absence de fuite.
-8. **fusion** : prototype de fusion précoce et baselines unimodales, vérification des dimensions sur un batch réel.
+7. **split** : années affectées explicitement (train 1990–2009, validation 2010–2011, test 2012–2013 dans le profil réel). Une année disponible mais non configurée, des périodes qui se chevauchent ou un ordre invalide bloquent le découpage. Une année configurée sans observation est signalée dans `missing_configured_years` sans créer de ligne ; le split continue tant que chaque partition contient des observations réelles. Une partition entièrement vide reste bloquante. Aucune taille minimale scientifique par partition n'est définie.
+8. **fusion** : vérification technique de passe avant sur les fixtures de démonstration. Les poids sont aléatoires ; aucun entraînement, baseline entraînée ni résultat expérimental n'est produit.
 9. **report** : fiche de données Markdown et rapport de qualité HTML.
 
 ## Fusion retenue
 
-Fusion **précoce au niveau des caractéristiques** :
+Le code contient un **prototype technique implémenté** de concaténation précoce au niveau des caractéristiques. Il n'est pas un modèle entraîné :
 
 ```
 x = [x_image ; x_tabulaire]
@@ -103,16 +103,21 @@ h = ReLU(W1 · x + b1)
 y_hat = W2 · h + b2
 ```
 
-- `x_image` : NDVI moyen, médiane, p10, p90, écart-type, fraction > 0,4, taux de masquage.
-- `x_tabulaire` : pluie, pesticides, température.
-- Modalité manquante : colonnes mises à zéro (le biais joue le rôle de jeton absent).
-- Baselines : image seule, tableau seul, fusion tardive (moyenne des deux).
+- **Implémenté** : extraction fixe de sept statistiques d'image (`ndvi_mean`, `ndvi_median`, `ndvi_p10`, `ndvi_p90`, `ndvi_std`, `frac_ndvi_gt`, `masked_ratio`) et préparation de trois variables tabulaires (`rain_mm`, `pesticides_t`, `avg_temp`) ; concaténation précoce ; passe avant NumPy 10 → 16 → 1 avec poids aléatoires reproductibles ; contrôles de formes et refus des entrées non finies. Pour cette vérification technique uniquement, les scalers sont ajustés sur le fichier train puis appliqués au fichier test ; aucun scaler n'est sauvegardé.
+- Les masques facultatifs du prototype mettent une modalité entière à zéro, ligne par ligne. Ils ne sont ni appris ni indicateurs d'attention ; la modalité absente n'est pas représentée par un mécanisme entraîné.
+- **Non implémenté** : entraînement, rétropropagation, apprentissage ou sauvegarde de poids/scaler, encodeur image appris, modèles unimodaux entraînés, baselines indépendantes, fusion tardive évaluée, métriques calculées sur des prédictions et évaluation agricole.
+- Baselines **proposées pour une future expérience** : (1) image seule avec un modèle entraînable sur les caractéristiques/raster image, (2) tabulaire seule avec un modèle entraînable sur les variables tabulaires, (3) fusion entraînable exploitant les deux modalités sur exactement les mêmes observations. Elles devront être évaluées avec le même découpage; aucune n'est implémentée aujourd'hui.
+- Les fonctions MAE, RMSE et R² sont implémentées et testées sur des vecteurs contrôlés, mais ne sont pas exécutées sur les sorties aléatoires du prototype. MAE et RMSE sont dans l'unité de la cible ; R² est sans unité et retourne `None` si la cible est constante. Aucune métrique de modèle n'est disponible.
 
-Justification : peu d'images disponibles, granularité pays-année, besoin d'interprétabilité. Une fusion intermédiaire (encodeurs séparés) est prévue lorsque le volume d'images augmentera.
+Pour des valeurs réelles `yᵢ` et prédites `ŷᵢ` sur `n` observations, les fonctions codent `MAE = (1/n) Σ |yᵢ − ŷᵢ|`, `RMSE = sqrt((1/n) Σ (yᵢ − ŷᵢ)²)` et `R² = 1 − Σ (yᵢ − ŷᵢ)² / Σ (yᵢ − ȳ)²`. Si le dénominateur de R² est nul, son résultat est `None` (non défini).
+
+L'architecture de réseau reste un prototype et son utilisation scientifique reste une proposition. Aucun jeu multimodal réel n'est disponible : les périodes (2023 contre 1990–2013), la couverture locale autour de Tunis et les rendements nationaux par culture ne sont pas compatibles. Aucune performance de modèle ne peut être rapportée.
+
+Une expérimentation réelle exigera au minimum des rendements et variables explicatives partageant des années et une granularité spatiale avec les images ; une définition justifiée de l'unité d'observation et de la culture cible ; des images réelles validées avec B04/B08/SCL, CRS, résolution et masque qualité cohérents ; une règle de jointure validée scientifiquement ; puis des partitions temporelles fixées avant entraînement. Le scaler et tout autre prétraitement devront être ajustés sur train seulement. Les modèles image seule, tabulaire seul et fusion devront être des modèles entraînables séparés, évalués sur les mêmes observations compatibles. Les métriques resteront en unités de rendement et seront calculées une seule fois sur test verrouillé.
 
 ## Échec contrôlé attendu sur les données réelles
 
-Le pipeline réel s'arrête à l'étape **align** : les images sont de 2023 et le tableau s'arrête en 2013, donc **aucune ligne ne peut être jointe**. C'est un comportement volontaire, utile pour la démonstration « échec contrôlé d'un test de qualité ».
+Les sources brutes réelles ne sont pas présentes dans le dépôt. Si elles sont fournies, l'alignement doit rester bloquant : les périodes n'ont aucun recouvrement (images configurées en 2023, table jusqu'en 2013). En outre, l'image correspond à une emprise locale (`Tunis_bbox`) et la cible à des rendements nationaux par culture. Les caractéristiques de cette emprise ne doivent pas être copiées sur plusieurs cultures. Aucun résultat expérimental n'est établi.
 
 Pour produire un jeu aligné, deux options :
 
@@ -128,20 +133,28 @@ Pour produire un jeu aligné, deux options :
 
 ## Versionnement des données (DVC)
 
-Depuis la racine du projet, initialiser Git si ce n'est pas déjà fait, puis installer et initialiser DVC :
+Le dépôt déclare un pipeline DVC, mais aucun stockage distant ni suivi DVC des données n'est actuellement configuré. Un membre de l'équipe ne peut donc pas encore récupérer les données avec `dvc pull`. Après avoir choisi un stockage partagé et obtenu les accès nécessaires, installer DVC (ne commiter aucun secret) :
 
 ```powershell
-git init
 python -m pip install dvc
-dvc init
 ```
 
-Configurer ensuite un stockage DVC (remplacer le chemin par un dossier local ou une URL de stockage accessible) et ajouter les données brutes :
+Après avoir choisi un stockage partagé, initialiser DVC et configurer son adresse réelle :
 
 ```powershell
-dvc remote add -d storage <chemin_ou_url>
-dvc add data/raw
+dvc init
+dvc remote add -d storage <URL_ou_chemin_autorisé>
 ```
+
+Après avoir placé les sources de données autorisées dans `data/raw/`, les suivre et téléverser les objets :
+
+```powershell
+dvc add data/raw
+git add .dvc .dvcignore data/raw.dvc
+dvc push
+```
+
+Ces commandes documentent les étapes requises ; aucun remote ni jeu brut DVC n'est configuré ou vérifié dans ce dépôt. Les identifiants doivent être fournis par l'équipe et conservés hors de Git.
 
 Pour exécuter le pipeline déclaré dans `dvc.yaml` :
 
@@ -149,24 +162,24 @@ Pour exécuter le pipeline déclaré dans `dvc.yaml` :
 dvc repro
 ```
 
-Attention : les commandes de `dvc.yaml` utilisent `configs/params.yaml`, donc le profil réel. Avec les données actuelles, `dvc repro` échoue volontairement à l'étape `align` car les images datent de 2023 et les données tabulaires s'arrêtent en 2013. Pour exécuter avec succès l'échantillon synthétique, utilisez plutôt :
+Attention : les commandes de `dvc.yaml` utilisent `configs/params.yaml`, donc le profil réel. `dvc repro` ne peut pas être reproduit sans les données brutes suivies ; l'alignement réel doit rester bloquant. Pour la vérification technique hors-ligne sur fixtures synthétiques exclusivement destinées aux tests, utilisez :
 
 ```powershell
 python scripts/make_sample_data.py
 python -m src.pipeline --config configs/params.sample.yaml --offline
 ```
 
-Le pipeline comporte neuf étapes, mais `dvc.yaml` en orchestre actuellement huit : l'étape `intermodal` n'y est pas déclarée. DVC ne réexécute que les étapes déclarées dont les dépendances ont changé.
+Le graphe déclare les neuf étapes Python, dont `intermodal`, avec des dépendances et sorties distinctes. Les étapes DVC écrivent des manifestes techniques déterministes. La récupération distante reste non vérifiée tant qu'un remote réel n'a pas été configuré et testé.
 
 ## Intégration continue
 
-`.github/workflows/ci.yml` exécute à chaque push : installation, vérification syntaxique, tests, puis pipeline complet sur l'échantillon.
+`.github/workflows/ci.yml` exécute à chaque push : installation, validation des configurations, lint, compilation, génération explicite des fixtures synthétiques, tests techniques puis pipeline hors-ligne sur cet échantillon. Ce workflow ne valide pas la faisabilité scientifique ni un pipeline sur données réelles.
 
 ## Traçabilité
 
 - Logs par étape (horodatés).
 - `reports/pipeline_stats.json` : statistiques de chaque étape.
-- `manifests/<run_id>.json` : configuration, empreintes des entrées, commit Git, statut, erreurs.
+- `manifests/<run_id>.json` : configuration, SHA-256 complets des entrées, versions de l'environnement, commit Git, statut, erreurs.
 - `reports/data_card.md` : sources, licences, volumes, biais, prétraitements.
 - `reports/quality_report.html` : rapport de qualité lisible.
 

@@ -5,3 +5,4 @@ planetary-computer>=1.0
 requests>=2.31
 PyYAML>=6.0
 pytest>=8.0
+ruff>=0.9.0,<1.0

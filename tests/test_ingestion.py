@@ -1,6 +1,12 @@
 from types import SimpleNamespace
 
-from src.ingestion.image import (
+import pytest
+
+pytest.importorskip("rasterio", reason="dépendances géospatiales requises")
+pytest.importorskip("planetary_computer", reason="dépendances d'ingestion STAC requises")
+pytest.importorskip("pystac_client", reason="dépendances d'ingestion STAC requises")
+
+from src.ingestion.image import (  # noqa: E402
     _existing_scene,
     _overlap_ratio,
     dedupe_items,
