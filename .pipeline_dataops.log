@@ -1,0 +1,11 @@
+14:34:49 | INFO    | === étape : align ===
+14:34:49 | INFO    | Alignement : 160 ligne(s), années [2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024]
+14:34:49 | INFO    | === étape : intermodal ===
+14:34:49 | INFO    | Cohérence inter-modalités validée : 160 échantillons
+14:34:49 | INFO    | === étape : split ===
+14:34:49 | INFO    | Écrit train.csv : 100 lignes
+14:34:49 | INFO    | Écrit val.csv : 20 lignes
+14:34:49 | INFO    | Écrit test.csv : 40 lignes
+14:34:49 | INFO    | === étape : fusion ===
+14:34:49 | INFO    | Fusion précoce : 100 entraînement / 40 test, dimension concaténée 11
+14:34:49 | INFO    | Statut du pipeline : success

@@ -89,11 +89,31 @@ def validate_config(cfg: Any, source: str = "<mapping>") -> dict[str, Any]:
             or set(stac["bands"]) != {"B04", "B08", "SCL"}
             or len(stac["bands"]) != 3):
         fail("stac.bands", "doit être exactement [B04, B08, SCL] pour le prétraitement actuel")
+    if "source" in stac and stac["source"] not in ("sentinel2", "landsat"):
+        fail("stac.source", "doit valoir 'sentinel2' ou 'landsat'")
     if not _is_int(stac["max_items"]) or stac["max_items"] < 1:
         fail("stac.max_items", "doit être un entier positif")
     for key in ("max_cloud",):
         if not isinstance(stac[key], (int, float)) or isinstance(stac[key], bool) or not 0 <= stac[key] <= 100:
             fail(f"stac.{key}", "doit être compris entre 0 et 100")
+    if "season" in stac:
+        season = stac["season"]
+        if not isinstance(season, str) or "/" not in season:
+            fail("stac.season", "doit être au format MM-DD/MM-DD")
+
+    if "regions" in cfg:
+        regions = cfg["regions"]
+        if not isinstance(regions, dict) or not regions:
+            fail("regions", "doit être un mapping non vide {zone: [west, south, east, north]}")
+        for area, area_bbox in regions.items():
+            if not isinstance(area, str) or not area.strip():
+                fail("regions", "chaque clé de région doit être une chaîne non vide")
+            if (not isinstance(area_bbox, list) or len(area_bbox) != 4
+                    or any(not isinstance(x, (int, float)) or isinstance(x, bool) for x in area_bbox)):
+                fail(f"regions.{area}", "doit contenir quatre coordonnées numériques")
+            w, s, e, n = area_bbox
+            if not (-180 <= w < e <= 180 and -90 <= s < n <= 90):
+                fail(f"regions.{area}", "doit être une emprise WGS84 valide")
 
     ingest = cfg["ingest"]
     if ingest["mode"] not in ("full", "windowed"):
@@ -105,6 +125,11 @@ def validate_config(cfg: Any, source: str = "<mapping>") -> dict[str, Any]:
             or not math.isfinite(ingest["min_overlap"])
             or not 0 <= ingest["min_overlap"] <= 1):
         fail("ingest.min_overlap", "doit être compris entre 0 et 1")
+    if "gdal_http_max_retry" in ingest:
+        if not _is_int(ingest["gdal_http_max_retry"]) or ingest["gdal_http_max_retry"] < 1:
+            fail("ingest.gdal_http_max_retry", "doit être un entier positif")
+    if "full_download_fallback" in ingest and not isinstance(ingest["full_download_fallback"], bool):
+        fail("ingest.full_download_fallback", "doit être booléen")
 
     preprocessing = cfg["preprocessing"]
     if (not isinstance(preprocessing["boa_offset"], (int, float))
@@ -132,6 +157,10 @@ def validate_config(cfg: Any, source: str = "<mapping>") -> dict[str, Any]:
         fail("tabular.year_min/year_max", "doivent être des entiers ordonnés")
     if not isinstance(tabular["drop_incomplete"], bool):
         fail("tabular.drop_incomplete", "doit être booléen")
+    if "source" in tabular and tabular["source"] not in ("legacy", "owid_nasa_power"):
+        fail("tabular.source", "doit valoir 'legacy' ou 'owid_nasa_power'")
+    if "crop" in tabular and (not isinstance(tabular["crop"], str) or not tabular["crop"].strip()):
+        fail("tabular.crop", "doit être une chaîne non vide")
     quality = cfg["quality"]
     for key in ("max_missing_ratio", "max_masked_ratio"):
         if not isinstance(quality[key], (int, float)) or isinstance(quality[key], bool) or not 0 <= quality[key] <= 1:
@@ -170,6 +199,9 @@ def validate_config(cfg: Any, source: str = "<mapping>") -> dict[str, Any]:
     configured_years = split["train_years"] + split["val_years"] + split["test_years"]
     if any(year < tabular["year_min"] or year > tabular["year_max"] for year in configured_years):
         fail("split.val_years/test_years", "doivent appartenir à la période tabulaire configurée")
+    for key in ("min_train_rows", "min_val_rows", "min_test_rows", "min_rows_per_year"):
+        if key in split and (not _is_int(split[key]) or split[key] < 1):
+            fail(f"split.{key}", "doit être un entier positif")
 
     fusion = cfg["fusion"]
     if fusion["approach"] != "early":
@@ -216,6 +248,58 @@ def validate_config(cfg: Any, source: str = "<mapping>") -> dict[str, Any]:
             fail(f"training.{key}", "doit être une chaîne non vide")
     if not isinstance(training["scientific_data_approved"], bool):
         fail("training.scientific_data_approved", "doit être booléen")
+    if "optimization" in cfg:
+        opt_section = cfg["optimization"]
+        if not isinstance(opt_section, dict):
+            fail("optimization", "doit être un mapping")
+        required_opt = (
+            "variants", "reference_candidate", "final_model_selected", "sampler", "pruner",
+            "seed", "n_trials", "timeout_seconds", "max_epochs", "early_stopping_patience",
+            "prune_startup_trials", "prune_warmup_epochs", "prune_interval",
+            "robustness_seeds", "search_space",
+        )
+        missing = [key for key in required_opt if key not in opt_section]
+        if missing:
+            fail("optimization", f"clés absentes : {missing}")
+        variants = opt_section["variants"]
+        allowed = {"image_only", "tabular_only", "simple_fusion", "selected_fusion"}
+        if not isinstance(variants, list) or len(variants) != 4 or set(variants) != allowed:
+            fail("optimization.variants", "doit contenir exactement les quatre variantes à budget comparable")
+        if opt_section["reference_candidate"] not in variants:
+            fail("optimization.reference_candidate", "doit figurer dans optimization.variants")
+        if opt_section["sampler"] != "tpe":
+            fail("optimization.sampler", "doit valoir 'tpe'")
+        if opt_section["pruner"] != "median":
+            fail("optimization.pruner", "doit valoir 'median'")
+        if not isinstance(opt_section["final_model_selected"], bool):
+            fail("optimization.final_model_selected", "doit être booléen")
+        if opt_section["final_model_selected"]:
+            fail("optimization.final_model_selected", "doit rester false avant promotion explicite")
+        if not _is_int(opt_section["seed"]) or opt_section["seed"] < 0:
+            fail("optimization.seed", "doit être un entier positif ou nul")
+        for key in ("n_trials", "timeout_seconds", "max_epochs", "early_stopping_patience",
+                    "prune_startup_trials", "prune_warmup_epochs", "prune_interval"):
+            if not _is_int(opt_section[key]) or opt_section[key] < 1:
+                fail(f"optimization.{key}", "doit être un entier positif")
+        seeds = opt_section["robustness_seeds"]
+        if (not isinstance(seeds, list) or not seeds
+                or any(not _is_int(s) or s < 0 for s in seeds)):
+            fail("optimization.robustness_seeds", "doit être une liste non vide de graines")
+        space = opt_section["search_space"]
+        if not isinstance(space, dict):
+            fail("optimization.search_space", "doit être un mapping")
+        for key in ("hidden", "latent_dim", "dropout", "learning_rate",
+                    "weight_decay", "batch_size", "modality_dropout"):
+            values = space.get(key)
+            if (not isinstance(values, list) or not values
+                    or any(not isinstance(v, (int, float)) or isinstance(v, bool) for v in values)):
+                fail(f"optimization.search_space.{key}", "doit être une liste non vide de nombres")
+        for key in ("learning_rate", "weight_decay"):
+            if any(v <= 0 for v in space[key]):
+                fail(f"optimization.search_space.{key}", "doit contenir des valeurs strictement positives")
+        for key in ("dropout", "modality_dropout"):
+            if any(not 0 <= v < 1 for v in space[key]):
+                fail(f"optimization.search_space.{key}", "doit être compris dans [0, 1)")
     return cfg
 
 

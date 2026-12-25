@@ -17,3 +17,8 @@ mlflow.db
 mlflow.db-*
 tests/fixtures/build/
 tests/fixtures/raw/
+
+venv/
+__pycache__/
+landsat_backup/
+data/pilot/*/interim/

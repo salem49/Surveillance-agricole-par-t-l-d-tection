@@ -6,7 +6,7 @@ Ce document décrit le code livré et ses vérifications techniques. Il ne rappo
 
 ## Objectif et état des données
 
-La cible configurée est `yield_hg_ha`. Les entrées tabulaires sont `rain_mm`, `pesticides_t` et `avg_temp`. La branche image reçoit sept statistiques agrégées de NDVI pré-calculées; elle ne reçoit pas directement un raster et ne comprend pas de CNN. Le dépôt ne contient pas de raster Sentinel-2 réel. Le CSV historique s'arrête à 2013, tandis que les images configurées concernent 2023. L'emprise configurée autour de Tunis n'est pas démontrée comme représentative des rendements nationaux par culture et les caractéristiques image ne sont pas spécifiques à une culture.
+La cible configurée est `yield_hg_ha`. Les entrées tabulaires sont `rain_mm`, `pesticides_t` et `avg_temp`. La branche image reçoit sept statistiques agrégées de NDVI pré-calculées; elle ne reçoit pas directement un raster et ne comprend pas de CNN. Le pipeline a téléchargé et prétraité trois scènes Sentinel-2 L2A réelles de 2023 (neuf GeoTIFF). Le tableau contient 13 130 lignes complètes pour 101 pays, de 1990 à 2013. Le contrôle DVC `align` a confirmé zéro correspondance : les scènes portent la zone `Tunis_bbox`, tandis que les lignes tabulaires portent des pays, et les périodes ne se recouvrent pas. L'emprise locale autour de Tunis n'est pas démontrée comme représentative des rendements nationaux par culture; les caractéristiques image ne sont pas spécifiques à une culture.
 
 En conséquence, il n'existe pas de dataset multimodal réel compatible pour entraînement ou évaluation. La configuration conserve `training.scientific_data_approved: false`; les garde-fous intermodal et temporel restent actifs. Aucun score affiché lors d'un smoke test synthétique ne peut être interprété comme une performance agricole.
 
@@ -21,8 +21,13 @@ En conséquence, il n'existe pas de dataset multimodal réel compatible pour ent
 | Évaluation sur test verrouillé | `src/evaluation/engine.py` | Implémentée, avec MAE, RMSE, R² et scénarios de masque |
 | CLI d'évaluation | `src/evaluation/cli.py` | Implémentée |
 | Orchestration Python/DVC | `src/pipeline.py`, `dvc.yaml` | Étapes `train` et `evaluate` ajoutées après `split` |
+| Contrôle autonome des seuils | `scripts/check_alignment.py` | Vérifie tailles, `≥10/an`, doublons et années configurées |
+| Optimisation TPE + pruning | `src/training/optimize.py` | 4 variantes à budget comparable sur validation uniquement, MLflow, robustesse |
+| Agrégation Partie E | `src/evaluation/aggregate.py` | Reliefs image_only/tabular_only/simple_fusion/selected_fusion, Wilcoxon, JSON + Markdown |
+| Démo CLI | `src/demo.py` | Prédictions sur le test verrouillé et affichage du tableau Partie E |
+| Intégration continue | `.github/workflows/ci.yml` | Graphe DVC, tests, smoke, agrégation, tags anti-confusion |
 
-Les paramètres des modèles et de l'entraînement se trouvent dans `configs/params.yaml` et `configs/params.sample.yaml`. Le profil réel garde l'approbation scientifique désactivée. La configuration sample est limitée aux fichiers de test.
+Les paramètres des modèles et de l'entraînement se trouvent dans `configs/params.yaml` et `configs/params.sample.yaml`. Le profil réel garde l'approbation scientifique désactivée tant que les seuils de split ne sont pas validés. La configuration sample est limitée aux fichiers de test.
 
 ## Jeu d'observations et prétraitement
 
@@ -55,7 +60,7 @@ Les fonctions implémentées sont `MAE = mean(|y−ŷ|)`, `RMSE = sqrt(mean((y�
 
 Chaque variante est entraînée avec trois graines dans le profil réel configuré (42, 43, 44); le profil sample n'utilise qu'une graine pour un smoke test rapide. L'évaluation expose les résultats par graine, puis leur moyenne et écart-type d'échantillon. Ces résumés ne sont pas un test de significativité. Les artefacts d'entraînement incluent les checkpoints, les courbes train/validation, les paramètres, l'auteur configuré, le commit Git, les SHA-256 des CSV train/validation et de la configuration, le temps et la mémoire RSS maximale échantillonnée. Le compteur de mémoire CUDA est enregistré lorsqu'il est utilisé. MLflow stocke paramètres, tags, métriques par époque et artefacts dans une base SQLite locale; aucun secret ou serveur distant n'est défini.
 
-L'étape DVC `train` dépend des splits et du contrôle intermodal; elle produit checkpoints et courbes. L'étape `evaluate` consomme le test et les modèles et déclare `reports/metrics.json` comme métriques DVC. Le stage `report` consomme les statistiques train/evaluate et leurs rapports. Ces déclarations n'attestent pas l'exécution du CLI DVC ni d'un pipeline complet.
+L'étape DVC `train` dépend des splits et du contrôle intermodal; elle produit checkpoints et courbes. L'étape `evaluate` consomme le test et les modèles et déclare `reports/metrics.json` comme métriques DVC. Le stage `report` consomme les statistiques train/evaluate et leurs rapports. Le 7 décembre 2026, `dvc repro` a sauté les étapes `ingest`, `tabular`, `preprocess` et `validate` car elles étaient à jour dans le cache, puis a lancé `align`. La barrière a échoué avec zéro correspondance; DVC a arrêté le pipeline avant `intermodal`, `split`, `train` et `evaluate`.
 
 ## Barrière entre smoke test et expérience scientifique
 
@@ -74,16 +79,32 @@ La génération de données sample ne transforme pas ces valeurs en observations
 
 ## Vérification constatée dans cet environnement
 
-Avec Python 3.13, `pytest -q -rs` a exécuté 69 tests réussis et ignoré 6 tests dépendants de `rasterio`. Les tests de modèle vérifient tailles, sorties finies et gradients; le smoke test d'entraînement/évaluation utilise un petit CSV synthétique et vérifie les tags anti-confusion. `compileall`, la validation des deux fichiers YAML et `git diff --check` réussissent. Ruff et le CLI DVC ne sont pas disponibles ici. Le pipeline géospatial sample n'a pas été exécuté parce que `rasterio` est absent.
+Un smoke test synthétique d'entraînement/évaluation a vérifié le chemin technique et le suivi local MLflow; il n'utilise qu'une graine et ne constitue pas un résultat scientifique. Un run `dvc repro` a ensuite été exécuté le 7 décembre 2026 : les étapes amont étaient à jour dans le cache, puis `align` a échoué avec zéro ligne jointe (`Tunis_bbox`/2023 contre des pays/1990–2013). Le pipeline s'est arrêté avant `train` et `evaluate`; les trois graines 42, 43 et 44 sont configurées mais n'ont pas été exécutées sur des données réelles. Une compilation `compileall` a réussi après résolution des conflits Git. Un run antérieur de `pytest -q -rs` sous Python 3.13 avait indiqué 69 tests réussis et 6 ignorés; la suite complète n'a pas été relancée pour cette mise à jour. Aucun `dvc exp run` ni run CI hébergé n'est attesté.
 
 ## Protocole pour une expérience scientifique
 
-1. Obtenir les rendements et les covariables à une résolution géographique et sur des années justifiées par les images disponibles.
-2. Définir l'unité d'observation et la culture cible; établir que les caractéristiques image correspondent à la même unité et à la même culture.
-3. Valider sources, licences, couverture, CRS, résolution, nuages/NoData et clés de jointure.
-4. Exécuter avec succès les contrôles DataOps, y compris le contrôle intermodal et le split temporel.
-5. Faire approuver la validité du jeu avant de changer `scientific_data_approved`.
-6. Fixer la sélection sur validation, garder le test verrouillé et conduire plusieurs graines avant toute comparaison ou conclusion.
-7. Exécuter DVC/CI avec les outils réellement installés, puis archiver les artefacts, le commit et la version des données.
+1. Unifier l'unité d'observation : `(Area, Item, Year)` avec `Item = Wheat`, les rendements de `wheat_yields.csv` et les covariables de `nasa_power.csv` récupérés sur la même Year.
+2. Construire vingt emprises de ±0,06° autour des centres `Latitude/Longitude` de `nasa_power.csv`, interroger le catalogue STAC Planetary Computer (couvre 2017–2024, contrairement à earth-search v1) et ne retenir que les scènes Sentinel-2 L2A à cloudiness ≤ 20 % avec recouvrement bbox/tuile ≥ 0,02.
+3. Télécharger uniquement les fenêtres utiles des COG via GDAL, avec `GDAL_HTTP_MAX_RETRY=5`, 5 tentatives fenêtrées et re-signature SAS à chaque erreur 401/403 ; aucun repli vers le téléchargement complet sans configuration explicite.
+4. Calculer les statistiques NDVI sur la fenêtre, masquer les pixels nuageux via SCL, joindre sur l'année exacte et rejeter toute année tabulaire sans image ou toute image dont l'emprise locale n'est pas rattachable à un pays configuré.
+5. Découper temporellement : train 2017–2021, validation 2022, test 2023–2024. Les seuils bloquants sont train ≥ 100, validation ≥ 20, test ≥ 20 et au moins 10 observations par année dans chaque partition. `scripts/check_alignment.py` rejoue ces contrôles et écrit `reports/check_alignment.json`.
+6. Vérifier l'absence de doublons de clé, l'ordre strict train < validation < test, l'absence d'années présentes mais non configurées et le nombre de NaN/Infinis. Ne positionner `training.scientific_data_approved: true` qu'après succès effectif de ces étapes.
+7. Fixer la sélection sur validation, garder le test verrouillé et entraîner 4 variantes × 3 graines (42, 43, 44) avant toute comparaison. Les métriques et le test de Wilcoxon apparié sont agrégés par `src/evaluation/aggregate.py`.
+8. Optimiser les 4 variantes avec `make optimize` (TPE + MedianPruner, budget comparable de 30 essais / 900 s **par variante**, 6 hyperparamètres par essai, validation uniquement, MLflow) et vérifier la robustesse multi-graines et modalités manquantes sur validation ; `selected_fusion` reste candidat de référence tant que la promotion n'est pas explicite.
+9. Exécuter DVC/CI, archiver checkpoints, résumés, graphes et rapport, puis archiver le commit et le tag `task4`.
 
-En l'absence de ces données et validations, baselines, fusion, métriques agricoles et comparaison de méthodes ne sont pas évaluées scientifiquement.
+Commandes du protocole :
+
+```powershell
+$venv = (Resolve-Path ".\venv\Scripts").Path
+$env:PATH = "$venv;$env:PATH"
+dvc repro ingest tabular preprocess validate align intermodal split
+python scripts/check_alignment.py --config configs/params.yaml --out reports/check_alignment.json
+# après validation des seuils ci-dessus :
+# modifier training.scientific_data_approved: true dans configs/params.yaml ; git add configs/params.yaml
+dvc repro train evaluate
+python -m src.evaluation.aggregate --summary reports/evaluation_summary.json --out-json reports/partie_e_summary.json --out-md reports/partie_e_table.md
+python src/demo.py --summary reports/evaluation_summary.json --table reports/partie_e_table.md --model selected_fusion --seed 42
+```
+
+En l'absence de ces validations effectives, baselines, fusion, métriques agricoles et comparaison de méthodes ne sont pas évaluées scientifiquement.

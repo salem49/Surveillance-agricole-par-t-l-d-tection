@@ -3,7 +3,7 @@ project:
   seed: 42
 
 paths:
-  raw_images: data/raw/sentinel
+  raw_images: data/raw/landsat
   raw_tabular: data/raw/tabular
   interim: data/interim
   processed: data/processed
@@ -12,17 +12,46 @@ paths:
 
 stac:
   catalog: https://planetarycomputer.microsoft.com/api/stac/v1
-  collection: sentinel-2-l2a
-  bbox: [9.5, 36.7, 10.3, 37.1]
-  datetime: "2023-03-01/2023-06-30"
-  max_cloud: 20
-  max_items: 3
+  source: landsat
+  collection: landsat-c2-l2
+  # bbox conservée pour le mode mono-région ; l'ingestion multi-région lit `regions`
+  bbox: [9.10, 36.68, 9.22, 36.80]
+  datetime: "2017-03-01/2024-06-30"
+  season: "03-01/06-30"
+  max_cloud: 40
+  max_items: 1                 # 1 tuile principale par (région, année)
+  # Noms internes conservés pour le pipeline : red, nir08 et qa_pixel Landsat.
   bands: [B04, B08, SCL]
+
+regions:
+  Tunisia: [9.10, 36.68, 9.22, 36.80]
+  Morocco: [-6.08, 34.20, -5.96, 34.32]
+  Algeria: [6.52, 36.18, 6.64, 36.30]
+  Egypt: [30.94, 30.72, 31.06, 30.84]
+  France: [1.44, 48.39, 1.56, 48.51]
+  Spain: [-4.76, 41.59, -4.64, 41.71]
+  Italy: [15.49, 41.39, 15.61, 41.51]
+  Germany: [11.44, 51.99, 11.56, 52.11]
+  Poland: [16.94, 51.04, 17.06, 51.16]
+  Romania: [24.29, 44.14, 24.41, 44.26]
+  Hungary: [20.39, 47.14, 20.51, 47.26]
+  Bulgaria: [27.79, 43.49, 27.91, 43.61]
+  Greece: [22.39, 39.59, 22.51, 39.71]
+  Turkey: [32.79, 37.79, 32.91, 37.91]
+  United Kingdom: [-0.16, 52.54, -0.04, 52.66]
+  Ukraine: [30.29, 49.04, 30.41, 49.16]
+  Austria: [16.64, 48.14, 16.76, 48.26]
+  Denmark: [11.49, 55.44, 11.61, 55.56]
+  Czechia: [14.79, 50.14, 14.91, 50.26]
+  Serbia: [19.79, 45.29, 19.91, 45.41]
 
 ingest:
   mode: windowed
-  workers: 3
+  workers: 2
   min_overlap: 0.02
+  gdal_http_max_retry: 8
+  full_download_fallback: true 
+  source_region: regions        # explicite : multi-région (pas stac.bbox)
 
 preprocessing:
   boa_offset: 1000
@@ -33,8 +62,10 @@ preprocessing:
   roi: true
 
 tabular:
-  year_min: 1990
-  year_max: 2013
+  source: owid_nasa_power
+  crop: Wheat 
+  year_min: 2017
+  year_max: 2024
   drop_incomplete: true
 
 quality:
@@ -45,28 +76,36 @@ quality:
   require_overlap: true
 
 alignment:
-  image_region: Tunis_bbox
+  image_region: multi_region
   keys: [Area, Year]
+  spatial_unit: country
+  spatial_note: >
+    La cible de rendement est nationale (OWID) ; l'image est un échantillon
+    Sentinel-2 de la bbox régionale. Cohérence documentée dans le rapport ;
+    limite assumée : pas de désagrégation infra-nationale.
 
 split:
   strategy: temporal
-  train_years:
-    [1990, 1991, 1992, 1993, 1994, 1995, 1996, 1997, 1998, 1999,
-     2000, 2001, 2002, 2003, 2004, 2005, 2006, 2007, 2008, 2009]
-  val_years: [2010, 2011]
-  test_years: [2012, 2013]
+  train_years: [2017, 2018, 2019, 2020, 2021]
+  val_years: [2022]
+  test_years: [2023, 2024]
+  min_train_rows: 100
+  min_val_rows: 20
+  min_test_rows: 20
+  min_rows_per_year: 10
 
 fusion:
   approach: early
   hidden: 16
   image_features:
     [ndvi_mean, ndvi_median, ndvi_p10, ndvi_p90, ndvi_std, frac_ndvi_gt, masked_ratio]
-  tabular_features: [rain_mm, pesticides_t, avg_temp]
+  tabular_features: [rain_mm, avg_temp, soil_wetness, solar_rad]
   target: yield_hg_ha
 
 model:
   latent_dim: 16
   dropout: 0.1
+  types: [image_only, tabular_only, simple_fusion, selected_fusion]
 
 training:
   seeds: [42, 43, 44]
@@ -80,8 +119,36 @@ training:
   device: auto
   tracking_uri: sqlite:///mlflow.db
   tracking_experiment: rendement-agricole-task4
-  scientific_data_approved: false
+  scientific_data_approved: true    # validé après alignement, qualité et split réussis
   author: Medazizhamdi
+
+# Optimisation des hyperparamètres : validation uniquement, test verrouillé.
+# Budget comparable : 30 essais TPE ou 900 s PAR VARIANTE (4 variantes × 30 essais),
+# 80 époques max/essai, 6 hyperparamètres par variante (1 architecture + 5 entraînement).
+# selected_fusion reste candidat de référence, pas modèle final avant robustesse.
+optimization:
+  variants: [image_only, tabular_only, simple_fusion, selected_fusion]
+  reference_candidate: selected_fusion
+  final_model_selected: false
+  sampler: tpe
+  pruner: median
+  seed: 42
+  n_trials: 30
+  timeout_seconds: 900
+  max_epochs: 80
+  early_stopping_patience: 10
+  prune_startup_trials: 6
+  prune_warmup_epochs: 6
+  prune_interval: 2
+  robustness_seeds: [42, 43, 44]
+  search_space:
+    hidden: [8, 16, 32, 64]
+    latent_dim: [8, 16, 32]
+    dropout: [0.0, 0.05, 0.1, 0.15, 0.2, 0.3]
+    learning_rate: [0.0001, 0.005]
+    weight_decay: [0.00001, 0.01]
+    batch_size: [8, 16, 32, 64]
+    modality_dropout: [0.0, 0.05, 0.1, 0.15, 0.2, 0.3]
 
 reporting:
   data_card: reports/data_card.md

@@ -1,0 +1,1348 @@
+schema: '2.0'
+stages:
+  ingest:
+    cmd: python -m src.pipeline --config configs/params.yaml --steps ingest 
+      --stage-only
+    deps:
+    - path: src/config.py
+      hash: md5
+      md5: 286e2f078af83abac7713d4761aa404e
+      size: 20175
+    - path: src/errors.py
+      hash: md5
+      md5: 1ed49f6e2b4a60f5bfbd7474b1817bf3
+      size: 122
+    - path: src/ingestion
+      hash: md5
+      md5: ebdcc206e9401ed9d3c4341ebefcc262.dir
+      size: 40184
+      nfiles: 3
+    - path: src/logging_utils.py
+      hash: md5
+      md5: 8a5e4a7fa51b4a00534a8559d96e2cd6
+      size: 6211
+    - path: src/pipeline.py
+      hash: md5
+      md5: a39e619f12c25b7534228f4983f2d2dc
+      size: 10989
+    params:
+      configs/params.yaml:
+        ingest.full_download_fallback: true
+        ingest.gdal_http_max_retry: 8
+        ingest.min_overlap: 0.02
+        ingest.mode: windowed
+        ingest.workers: 2
+        paths.manifests: manifests
+        paths.raw_images: data/raw/landsat
+        paths.reports: reports
+        regions:
+          Tunisia:
+          - 9.1
+          - 36.68
+          - 9.22
+          - 36.8
+          Morocco:
+          - -6.08
+          - 34.2
+          - -5.96
+          - 34.32
+          Algeria:
+          - 6.52
+          - 36.18
+          - 6.64
+          - 36.3
+          Egypt:
+          - 30.94
+          - 30.72
+          - 31.06
+          - 30.84
+          France:
+          - 1.44
+          - 48.39
+          - 1.56
+          - 48.51
+          Spain:
+          - -4.76
+          - 41.59
+          - -4.64
+          - 41.71
+          Italy:
+          - 15.49
+          - 41.39
+          - 15.61
+          - 41.51
+          Germany:
+          - 11.44
+          - 51.99
+          - 11.56
+          - 52.11
+          Poland:
+          - 16.94
+          - 51.04
+          - 17.06
+          - 51.16
+          Romania:
+          - 24.29
+          - 44.14
+          - 24.41
+          - 44.26
+          Hungary:
+          - 20.39
+          - 47.14
+          - 20.51
+          - 47.26
+          Bulgaria:
+          - 27.79
+          - 43.49
+          - 27.91
+          - 43.61
+          Greece:
+          - 22.39
+          - 39.59
+          - 22.51
+          - 39.71
+          Turkey:
+          - 32.79
+          - 37.79
+          - 32.91
+          - 37.91
+          United Kingdom:
+          - -0.16
+          - 52.54
+          - -0.04
+          - 52.66
+          Ukraine:
+          - 30.29
+          - 49.04
+          - 30.41
+          - 49.16
+          Austria:
+          - 16.64
+          - 48.14
+          - 16.76
+          - 48.26
+          Denmark:
+          - 11.49
+          - 55.44
+          - 11.61
+          - 55.56
+          Czechia:
+          - 14.79
+          - 50.14
+          - 14.91
+          - 50.26
+          Serbia:
+          - 19.79
+          - 45.29
+          - 19.91
+          - 45.41
+        stac.bands:
+        - B04
+        - B08
+        - SCL
+        stac.bbox:
+        - 9.1
+        - 36.68
+        - 9.22
+        - 36.8
+        stac.catalog: https://planetarycomputer.microsoft.com/api/stac/v1
+        stac.collection: landsat-c2-l2
+        stac.datetime: 2017-03-01/2024-06-30
+        stac.max_cloud: 40
+        stac.max_items: 1
+        stac.season: 03-01/06-30
+        tabular.year_max: 2024
+        tabular.year_min: 2017
+    outs:
+    - path: data/raw/landsat
+      hash: md5
+      md5: 5bc385dee42878a08c3bfe826ea6f053.dir
+      size: 87291246
+      nfiles: 601
+    - path: manifests/stages/ingest.json
+      hash: md5
+      md5: 78fbbeaa492f05e1116407028381506b
+      size: 935
+    - path: reports/stage_stats/ingest.json
+      hash: md5
+      md5: a243c01225235e0cd8e3e82b1f01ea55
+      size: 196
+  tabular:
+    cmd: python -m src.pipeline --config configs/params.yaml --steps tabular 
+      --stage-only
+    deps:
+    - path: data/raw/tabular
+      hash: md5
+      md5: 33d026e0f68520520a7bf07f58960814.dir
+      size: 6062224
+      nfiles: 6
+    - path: src/config.py
+      hash: md5
+      md5: 286e2f078af83abac7713d4761aa404e
+      size: 20175
+    - path: src/errors.py
+      hash: md5
+      md5: 1ed49f6e2b4a60f5bfbd7474b1817bf3
+      size: 122
+    - path: src/ingestion
+      hash: md5
+      md5: ebdcc206e9401ed9d3c4341ebefcc262.dir
+      size: 40184
+      nfiles: 3
+    - path: src/logging_utils.py
+      hash: md5
+      md5: 8a5e4a7fa51b4a00534a8559d96e2cd6
+      size: 6211
+    - path: src/pipeline.py
+      hash: md5
+      md5: a39e619f12c25b7534228f4983f2d2dc
+      size: 10989
+    params:
+      configs/params.yaml:
+        fusion.tabular_features:
+        - rain_mm
+        - avg_temp
+        - soil_wetness
+        - solar_rad
+        paths.interim: data/interim
+        paths.manifests: manifests
+        paths.raw_tabular: data/raw/tabular
+        paths.reports: reports
+        regions:
+          Tunisia:
+          - 9.1
+          - 36.68
+          - 9.22
+          - 36.8
+          Morocco:
+          - -6.08
+          - 34.2
+          - -5.96
+          - 34.32
+          Algeria:
+          - 6.52
+          - 36.18
+          - 6.64
+          - 36.3
+          Egypt:
+          - 30.94
+          - 30.72
+          - 31.06
+          - 30.84
+          France:
+          - 1.44
+          - 48.39
+          - 1.56
+          - 48.51
+          Spain:
+          - -4.76
+          - 41.59
+          - -4.64
+          - 41.71
+          Italy:
+          - 15.49
+          - 41.39
+          - 15.61
+          - 41.51
+          Germany:
+          - 11.44
+          - 51.99
+          - 11.56
+          - 52.11
+          Poland:
+          - 16.94
+          - 51.04
+          - 17.06
+          - 51.16
+          Romania:
+          - 24.29
+          - 44.14
+          - 24.41
+          - 44.26
+          Hungary:
+          - 20.39
+          - 47.14
+          - 20.51
+          - 47.26
+          Bulgaria:
+          - 27.79
+          - 43.49
+          - 27.91
+          - 43.61
+          Greece:
+          - 22.39
+          - 39.59
+          - 22.51
+          - 39.71
+          Turkey:
+          - 32.79
+          - 37.79
+          - 32.91
+          - 37.91
+          United Kingdom:
+          - -0.16
+          - 52.54
+          - -0.04
+          - 52.66
+          Ukraine:
+          - 30.29
+          - 49.04
+          - 30.41
+          - 49.16
+          Austria:
+          - 16.64
+          - 48.14
+          - 16.76
+          - 48.26
+          Denmark:
+          - 11.49
+          - 55.44
+          - 11.61
+          - 55.56
+          Czechia:
+          - 14.79
+          - 50.14
+          - 14.91
+          - 50.26
+          Serbia:
+          - 19.79
+          - 45.29
+          - 19.91
+          - 45.41
+        tabular:
+          source: owid_nasa_power
+          crop: Wheat
+          year_min: 2017
+          year_max: 2024
+          drop_incomplete: true
+    outs:
+    - path: data/interim/tabular.csv
+      hash: md5
+      md5: 2e6625ea2cb819cf4601e70852cb98d9
+      size: 8506
+    - path: manifests/stages/tabular.json
+      hash: md5
+      md5: 10d061c5597a9164627c2b6bd41ee2c4
+      size: 2317
+    - path: reports/stage_stats/tabular.json
+      hash: md5
+      md5: 4af8835fb1cd30985e4db22b0d8010f0
+      size: 351
+  preprocess:
+    cmd: python -m src.pipeline --config configs/params.yaml --steps preprocess 
+      --stage-only
+    deps:
+    - path: data/raw/landsat
+      hash: md5
+      md5: 5bc385dee42878a08c3bfe826ea6f053.dir
+      size: 87291246
+      nfiles: 601
+    - path: src/config.py
+      hash: md5
+      md5: 286e2f078af83abac7713d4761aa404e
+      size: 20175
+    - path: src/errors.py
+      hash: md5
+      md5: 1ed49f6e2b4a60f5bfbd7474b1817bf3
+      size: 122
+    - path: src/logging_utils.py
+      hash: md5
+      md5: 8a5e4a7fa51b4a00534a8559d96e2cd6
+      size: 6211
+    - path: src/pipeline.py
+      hash: md5
+      md5: a39e619f12c25b7534228f4983f2d2dc
+      size: 10989
+    - path: src/preprocessing
+      hash: md5
+      md5: 269fdc2eefb54181ca95b063d67e9aca.dir
+      size: 17654
+      nfiles: 2
+    params:
+      configs/params.yaml:
+        alignment.image_region: multi_region
+        paths.interim: data/interim
+        paths.manifests: manifests
+        paths.raw_images: data/raw/landsat
+        paths.reports: reports
+        preprocessing:
+          boa_offset: 1000
+          ndvi_gt: 0.4
+          scl_bad:
+          - 0
+          - 1
+          - 3
+          - 8
+          - 9
+          - 10
+          - 11
+          scl_excluded:
+          - 2
+          - 6
+          grid:
+          - 4
+          - 4
+          roi: true
+        regions:
+          Tunisia:
+          - 9.1
+          - 36.68
+          - 9.22
+          - 36.8
+          Morocco:
+          - -6.08
+          - 34.2
+          - -5.96
+          - 34.32
+          Algeria:
+          - 6.52
+          - 36.18
+          - 6.64
+          - 36.3
+          Egypt:
+          - 30.94
+          - 30.72
+          - 31.06
+          - 30.84
+          France:
+          - 1.44
+          - 48.39
+          - 1.56
+          - 48.51
+          Spain:
+          - -4.76
+          - 41.59
+          - -4.64
+          - 41.71
+          Italy:
+          - 15.49
+          - 41.39
+          - 15.61
+          - 41.51
+          Germany:
+          - 11.44
+          - 51.99
+          - 11.56
+          - 52.11
+          Poland:
+          - 16.94
+          - 51.04
+          - 17.06
+          - 51.16
+          Romania:
+          - 24.29
+          - 44.14
+          - 24.41
+          - 44.26
+          Hungary:
+          - 20.39
+          - 47.14
+          - 20.51
+          - 47.26
+          Bulgaria:
+          - 27.79
+          - 43.49
+          - 27.91
+          - 43.61
+          Greece:
+          - 22.39
+          - 39.59
+          - 22.51
+          - 39.71
+          Turkey:
+          - 32.79
+          - 37.79
+          - 32.91
+          - 37.91
+          United Kingdom:
+          - -0.16
+          - 52.54
+          - -0.04
+          - 52.66
+          Ukraine:
+          - 30.29
+          - 49.04
+          - 30.41
+          - 49.16
+          Austria:
+          - 16.64
+          - 48.14
+          - 16.76
+          - 48.26
+          Denmark:
+          - 11.49
+          - 55.44
+          - 11.61
+          - 55.56
+          Czechia:
+          - 14.79
+          - 50.14
+          - 14.91
+          - 50.26
+          Serbia:
+          - 19.79
+          - 45.29
+          - 19.91
+          - 45.41
+        stac.bbox:
+        - 9.1
+        - 36.68
+        - 9.22
+        - 36.8
+        tabular.crop: Wheat
+    outs:
+    - path: data/interim/ndvi
+      hash: md5
+      md5: e9ac70ce01e508a3a3b925d0e4cab264.dir
+      size: 77237785
+      nfiles: 322
+    - path: manifests/stages/preprocess.json
+      hash: md5
+      md5: 9034bd93beb209a1da3829b9438c3594
+      size: 164851
+    - path: reports/stage_stats/preprocess.json
+      hash: md5
+      md5: 13295326992bdba9e332bca63e71951b
+      size: 378
+  validate:
+    cmd: python -m src.pipeline --config configs/params.yaml --steps validate 
+      --stage-only
+    deps:
+    - path: data/interim/ndvi
+      hash: md5
+      md5: e9ac70ce01e508a3a3b925d0e4cab264.dir
+      size: 77237785
+      nfiles: 322
+    - path: data/interim/tabular.csv
+      hash: md5
+      md5: 2e6625ea2cb819cf4601e70852cb98d9
+      size: 8506
+    - path: data/raw/landsat
+      hash: md5
+      md5: 5bc385dee42878a08c3bfe826ea6f053.dir
+      size: 87291246
+      nfiles: 601
+    - path: data/raw/tabular
+      hash: md5
+      md5: 33d026e0f68520520a7bf07f58960814.dir
+      size: 6062224
+      nfiles: 6
+    - path: src/config.py
+      hash: md5
+      md5: 286e2f078af83abac7713d4761aa404e
+      size: 20175
+    - path: src/errors.py
+      hash: md5
+      md5: 1ed49f6e2b4a60f5bfbd7474b1817bf3
+      size: 122
+    - path: src/logging_utils.py
+      hash: md5
+      md5: 8a5e4a7fa51b4a00534a8559d96e2cd6
+      size: 6211
+    - path: src/pipeline.py
+      hash: md5
+      md5: a39e619f12c25b7534228f4983f2d2dc
+      size: 10989
+    - path: src/validation
+      hash: md5
+      md5: cee5d5c6ee048cdf00dbdebaf3e28baf.dir
+      size: 22245
+      nfiles: 2
+    params:
+      configs/params.yaml:
+        fusion.tabular_features:
+        - rain_mm
+        - avg_temp
+        - soil_wetness
+        - solar_rad
+        fusion.target: yield_hg_ha
+        paths.interim: data/interim
+        paths.manifests: manifests
+        paths.raw_images: data/raw/landsat
+        paths.raw_tabular: data/raw/tabular
+        paths.reports: reports
+        quality:
+          max_missing_ratio: 0.1
+          max_masked_ratio: 0.6
+          ndvi_mean_range:
+          - -0.2
+          - 1.0
+          min_rows_per_year: 10
+          require_overlap: true
+        stac.bands:
+        - B04
+        - B08
+        - SCL
+        tabular.year_max: 2024
+        tabular.year_min: 2017
+    outs:
+    - path: manifests/stages/validate.json
+      hash: md5
+      md5: 2e2cfb669ba54f37ad1a51ce6688e5d4
+      size: 459824
+    - path: reports/quality_raw.json
+      hash: md5
+      md5: dcc2b428b4947f9bef55242f8f7de768
+      size: 197199
+    - path: reports/stage_stats/validate.json
+      hash: md5
+      md5: 9b46e4ad96e2db1d1ca0ecde556263f1
+      size: 189519
+  align:
+    cmd: python -m src.pipeline --config configs/params.yaml --steps align 
+      --stage-only
+    deps:
+    - path: data/interim/ndvi/image_features.csv
+      hash: md5
+      md5: e06693145bf18f81e273182df1947283
+      size: 17951
+    - path: data/interim/tabular.csv
+      hash: md5
+      md5: 2e6625ea2cb819cf4601e70852cb98d9
+      size: 8506
+    - path: reports/stage_stats/validate.json
+      hash: md5
+      md5: 9b46e4ad96e2db1d1ca0ecde556263f1
+      size: 189519
+    - path: src/alignment
+      hash: md5
+      md5: f021965832eb51415dfd49e5fbd5816b.dir
+      size: 10959
+      nfiles: 3
+    - path: src/config.py
+      hash: md5
+      md5: 286e2f078af83abac7713d4761aa404e
+      size: 20175
+    - path: src/errors.py
+      hash: md5
+      md5: 1ed49f6e2b4a60f5bfbd7474b1817bf3
+      size: 122
+    - path: src/logging_utils.py
+      hash: md5
+      md5: 8a5e4a7fa51b4a00534a8559d96e2cd6
+      size: 6211
+    - path: src/pipeline.py
+      hash: md5
+      md5: a39e619f12c25b7534228f4983f2d2dc
+      size: 10989
+    params:
+      configs/params.yaml:
+        alignment.keys:
+        - Area
+        - Year
+        fusion.tabular_features:
+        - rain_mm
+        - avg_temp
+        - soil_wetness
+        - solar_rad
+        fusion.target: yield_hg_ha
+        paths.interim: data/interim
+        paths.manifests: manifests
+        paths.processed: data/processed
+        paths.reports: reports
+        quality.min_rows_per_year: 10
+        quality.require_overlap: true
+    outs:
+    - path: data/processed/dataset.csv
+      hash: md5
+      md5: 9a4abbffaeea25f9762f306ab828ddde
+      size: 15610
+    - path: manifests/stages/align.json
+      hash: md5
+      md5: d6c3388d027d2172f663b1cd924c6739
+      size: 2625
+    - path: reports/coverage.json
+      hash: md5
+      md5: bd10a3655f916bfcbfa039b094c1d743
+      size: 1104
+    - path: reports/stage_stats/align.json
+      hash: md5
+      md5: 9dee20041abd5aab6ad14eef5644cd59
+      size: 1339
+  intermodal:
+    cmd: python -m src.pipeline --config configs/params.yaml --steps intermodal 
+      --stage-only
+    deps:
+    - path: data/processed/dataset.csv
+      hash: md5
+      md5: 9a4abbffaeea25f9762f306ab828ddde
+      size: 15610
+    - path: src/config.py
+      hash: md5
+      md5: 286e2f078af83abac7713d4761aa404e
+      size: 20175
+    - path: src/errors.py
+      hash: md5
+      md5: 1ed49f6e2b4a60f5bfbd7474b1817bf3
+      size: 122
+    - path: src/logging_utils.py
+      hash: md5
+      md5: 8a5e4a7fa51b4a00534a8559d96e2cd6
+      size: 6211
+    - path: src/pipeline.py
+      hash: md5
+      md5: a39e619f12c25b7534228f4983f2d2dc
+      size: 10989
+    - path: src/validation
+      hash: md5
+      md5: cee5d5c6ee048cdf00dbdebaf3e28baf.dir
+      size: 22245
+      nfiles: 2
+    params:
+      configs/params.yaml:
+        alignment.image_region: multi_region
+        fusion.image_features:
+        - ndvi_mean
+        - ndvi_median
+        - ndvi_p10
+        - ndvi_p90
+        - ndvi_std
+        - frac_ndvi_gt
+        - masked_ratio
+        fusion.tabular_features:
+        - rain_mm
+        - avg_temp
+        - soil_wetness
+        - solar_rad
+        fusion.target: yield_hg_ha
+        paths.manifests: manifests
+        paths.processed: data/processed
+        paths.reports: reports
+        regions:
+          Tunisia:
+          - 9.1
+          - 36.68
+          - 9.22
+          - 36.8
+          Morocco:
+          - -6.08
+          - 34.2
+          - -5.96
+          - 34.32
+          Algeria:
+          - 6.52
+          - 36.18
+          - 6.64
+          - 36.3
+          Egypt:
+          - 30.94
+          - 30.72
+          - 31.06
+          - 30.84
+          France:
+          - 1.44
+          - 48.39
+          - 1.56
+          - 48.51
+          Spain:
+          - -4.76
+          - 41.59
+          - -4.64
+          - 41.71
+          Italy:
+          - 15.49
+          - 41.39
+          - 15.61
+          - 41.51
+          Germany:
+          - 11.44
+          - 51.99
+          - 11.56
+          - 52.11
+          Poland:
+          - 16.94
+          - 51.04
+          - 17.06
+          - 51.16
+          Romania:
+          - 24.29
+          - 44.14
+          - 24.41
+          - 44.26
+          Hungary:
+          - 20.39
+          - 47.14
+          - 20.51
+          - 47.26
+          Bulgaria:
+          - 27.79
+          - 43.49
+          - 27.91
+          - 43.61
+          Greece:
+          - 22.39
+          - 39.59
+          - 22.51
+          - 39.71
+          Turkey:
+          - 32.79
+          - 37.79
+          - 32.91
+          - 37.91
+          United Kingdom:
+          - -0.16
+          - 52.54
+          - -0.04
+          - 52.66
+          Ukraine:
+          - 30.29
+          - 49.04
+          - 30.41
+          - 49.16
+          Austria:
+          - 16.64
+          - 48.14
+          - 16.76
+          - 48.26
+          Denmark:
+          - 11.49
+          - 55.44
+          - 11.61
+          - 55.56
+          Czechia:
+          - 14.79
+          - 50.14
+          - 14.91
+          - 50.26
+          Serbia:
+          - 19.79
+          - 45.29
+          - 19.91
+          - 45.41
+        tabular.year_max: 2024
+        tabular.year_min: 2017
+    outs:
+    - path: manifests/stages/intermodal.json
+      hash: md5
+      md5: 522a464ff83bfc1ad3f458e0435f9d30
+      size: 959
+    - path: reports/stage_stats/intermodal.json
+      hash: md5
+      md5: 7c8897a6bb2d6eed8091b40dbc3f0271
+      size: 37
+  split:
+    cmd: python -m src.pipeline --config configs/params.yaml --steps split 
+      --stage-only
+    deps:
+    - path: data/processed/dataset.csv
+      hash: md5
+      md5: 9a4abbffaeea25f9762f306ab828ddde
+      size: 15610
+    - path: reports/stage_stats/intermodal.json
+      hash: md5
+      md5: 7c8897a6bb2d6eed8091b40dbc3f0271
+      size: 37
+    - path: src/alignment
+      hash: md5
+      md5: f021965832eb51415dfd49e5fbd5816b.dir
+      size: 10959
+      nfiles: 3
+    - path: src/config.py
+      hash: md5
+      md5: 286e2f078af83abac7713d4761aa404e
+      size: 20175
+    - path: src/errors.py
+      hash: md5
+      md5: 1ed49f6e2b4a60f5bfbd7474b1817bf3
+      size: 122
+    - path: src/logging_utils.py
+      hash: md5
+      md5: 8a5e4a7fa51b4a00534a8559d96e2cd6
+      size: 6211
+    - path: src/pipeline.py
+      hash: md5
+      md5: a39e619f12c25b7534228f4983f2d2dc
+      size: 10989
+    - path: src/validation
+      hash: md5
+      md5: cee5d5c6ee048cdf00dbdebaf3e28baf.dir
+      size: 22245
+      nfiles: 2
+    params:
+      configs/params.yaml:
+        paths.processed: data/processed
+        split.min_rows_per_year: 10
+        split.min_test_rows: 20
+        split.min_train_rows: 100
+        split.min_val_rows: 20
+        split.strategy: temporal
+        split.test_years:
+        - 2023
+        - 2024
+        split.train_years:
+        - 2017
+        - 2018
+        - 2019
+        - 2020
+        - 2021
+        split.val_years:
+        - 2022
+    outs:
+    - path: data/processed/test.csv
+      hash: md5
+      md5: 52bc7e7dfe6b363802f1ec101280573e
+      size: 3998
+    - path: data/processed/train.csv
+      hash: md5
+      md5: b97089108dbdbb484685bb2c2d0b7c9b
+      size: 9829
+    - path: data/processed/val.csv
+      hash: md5
+      md5: 66f544a5f0cd43630935fa14be94f9a2
+      size: 2069
+    - path: manifests/stages/split.json
+      hash: md5
+      md5: 6a01a472b163615093e22052b1ace21d
+      size: 1854
+    - path: reports/stage_stats/split.json
+      hash: md5
+      md5: 664e8701ab0148cfce6d666ebf1997f8
+      size: 835
+  fusion:
+    cmd: python -m src.pipeline --config configs/params.yaml --steps fusion 
+      --stage-only
+    deps:
+    - path: data/processed/test.csv
+      hash: md5
+      md5: 52bc7e7dfe6b363802f1ec101280573e
+      size: 3998
+    - path: data/processed/train.csv
+      hash: md5
+      md5: b97089108dbdbb484685bb2c2d0b7c9b
+      size: 9829
+    - path: data/processed/val.csv
+      hash: md5
+      md5: 66f544a5f0cd43630935fa14be94f9a2
+      size: 2069
+    - path: src/config.py
+      hash: md5
+      md5: 286e2f078af83abac7713d4761aa404e
+      size: 20175
+    - path: src/errors.py
+      hash: md5
+      md5: 1ed49f6e2b4a60f5bfbd7474b1817bf3
+      size: 122
+    - path: src/fusion
+      hash: md5
+      md5: 874236f6a13eb2b346d6741c9655b5ff.dir
+      size: 10325
+      nfiles: 3
+    - path: src/logging_utils.py
+      hash: md5
+      md5: 8a5e4a7fa51b4a00534a8559d96e2cd6
+      size: 6211
+    - path: src/pipeline.py
+      hash: md5
+      md5: a39e619f12c25b7534228f4983f2d2dc
+      size: 10989
+    params:
+      configs/params.yaml:
+        fusion.approach: early
+        fusion.hidden: 16
+        fusion.image_features:
+        - ndvi_mean
+        - ndvi_median
+        - ndvi_p10
+        - ndvi_p90
+        - ndvi_std
+        - frac_ndvi_gt
+        - masked_ratio
+        fusion.tabular_features:
+        - rain_mm
+        - avg_temp
+        - soil_wetness
+        - solar_rad
+        fusion.target: yield_hg_ha
+        paths.manifests: manifests
+        paths.processed: data/processed
+        paths.reports: reports
+        project.seed: 42
+    outs:
+    - path: manifests/stages/fusion.json
+      hash: md5
+      md5: 481434861e4a050be394a307cd6b2c1b
+      size: 1937
+    - path: reports/fusion_forward.json
+      hash: md5
+      md5: 0a084f5a19eae595701acf79f3fe05ab
+      size: 594
+    - path: reports/stage_stats/fusion.json
+      hash: md5
+      md5: 0a084f5a19eae595701acf79f3fe05ab
+      size: 594
+  train:
+    cmd: python -m src.pipeline --config configs/params.yaml --steps train 
+      --stage-only
+    deps:
+    - path: data/processed/train.csv
+      hash: md5
+      md5: b97089108dbdbb484685bb2c2d0b7c9b
+      size: 9829
+    - path: data/processed/val.csv
+      hash: md5
+      md5: 66f544a5f0cd43630935fa14be94f9a2
+      size: 2069
+    - path: reports/stage_stats/intermodal.json
+      hash: md5
+      md5: 7c8897a6bb2d6eed8091b40dbc3f0271
+      size: 37
+    - path: src/config.py
+      hash: md5
+      md5: 286e2f078af83abac7713d4761aa404e
+      size: 20175
+    - path: src/errors.py
+      hash: md5
+      md5: 1ed49f6e2b4a60f5bfbd7474b1817bf3
+      size: 122
+    - path: src/fusion/metrics.py
+      hash: md5
+      md5: 941b7c8ccf86576be6f15aa9bd790bcf
+      size: 2095
+    - path: src/logging_utils.py
+      hash: md5
+      md5: 8a5e4a7fa51b4a00534a8559d96e2cd6
+      size: 6211
+    - path: src/pipeline.py
+      hash: md5
+      md5: a39e619f12c25b7534228f4983f2d2dc
+      size: 10989
+    - path: src/training
+      hash: md5
+      md5: 766f31ec15e7e027f1d741847fe4325a.dir
+      size: 60838
+      nfiles: 7
+    params:
+      configs/params.yaml:
+        fusion.hidden: 16
+        fusion.image_features:
+        - ndvi_mean
+        - ndvi_median
+        - ndvi_p10
+        - ndvi_p90
+        - ndvi_std
+        - frac_ndvi_gt
+        - masked_ratio
+        fusion.tabular_features:
+        - rain_mm
+        - avg_temp
+        - soil_wetness
+        - solar_rad
+        fusion.target: yield_hg_ha
+        model:
+          latent_dim: 16
+          dropout: 0.1
+          types:
+          - image_only
+          - tabular_only
+          - simple_fusion
+          - selected_fusion
+        paths.manifests: manifests
+        paths.processed: data/processed
+        paths.reports: reports
+        project.seed: 42
+        training:
+          seeds:
+          - 42
+          - 43
+          - 44
+          batch_size: 64
+          epochs: 100
+          learning_rate: 0.001
+          weight_decay: 0.0001
+          early_stopping_patience: 12
+          modality_dropout: 0.1
+          num_workers: 0
+          device: auto
+          tracking_uri: sqlite:///mlflow.db
+          tracking_experiment: rendement-agricole-task4
+          scientific_data_approved: true
+          author: Medazizhamdi
+    outs:
+    - path: manifests/stages/train.json
+      hash: md5
+      md5: 4980ae1ab46f2a68e592d538f7497f74
+      size: 6294
+    - path: reports/models
+      hash: md5
+      md5: 2ea5ec4bec75071ae57a520c6271c438.dir
+      size: 99832
+      nfiles: 12
+    - path: reports/stage_stats/train.json
+      hash: md5
+      md5: ae92e15f2b9ec109e47403213e5fd4b6
+      size: 4715
+    - path: reports/training_curves.csv
+      hash: md5
+      md5: 05705b78fb617bf387359defb642ad77
+      size: 67064
+    - path: reports/training_summary.json
+      hash: md5
+      md5: 3382f5558e00c137cc98cf0a404523d2
+      size: 5291
+  evaluate:
+    cmd: python -m src.pipeline --config configs/params.yaml --steps evaluate 
+      --stage-only
+    deps:
+    - path: data/processed/test.csv
+      hash: md5
+      md5: 52bc7e7dfe6b363802f1ec101280573e
+      size: 3998
+    - path: reports/models
+      hash: md5
+      md5: 2ea5ec4bec75071ae57a520c6271c438.dir
+      size: 99832
+      nfiles: 12
+    - path: reports/stage_stats/intermodal.json
+      hash: md5
+      md5: 7c8897a6bb2d6eed8091b40dbc3f0271
+      size: 37
+    - path: src/config.py
+      hash: md5
+      md5: 286e2f078af83abac7713d4761aa404e
+      size: 20175
+    - path: src/errors.py
+      hash: md5
+      md5: 1ed49f6e2b4a60f5bfbd7474b1817bf3
+      size: 122
+    - path: src/evaluation
+      hash: md5
+      md5: c1302a2fdf44d58d68314abe63b737b9.dir
+      size: 142646
+      nfiles: 9
+    - path: src/fusion/metrics.py
+      hash: md5
+      md5: 941b7c8ccf86576be6f15aa9bd790bcf
+      size: 2095
+    - path: src/logging_utils.py
+      hash: md5
+      md5: 8a5e4a7fa51b4a00534a8559d96e2cd6
+      size: 6211
+    - path: src/pipeline.py
+      hash: md5
+      md5: a39e619f12c25b7534228f4983f2d2dc
+      size: 10989
+    - path: src/training
+      hash: md5
+      md5: 766f31ec15e7e027f1d741847fe4325a.dir
+      size: 60838
+      nfiles: 7
+    params:
+      configs/params.yaml:
+        fusion.hidden: 16
+        fusion.image_features:
+        - ndvi_mean
+        - ndvi_median
+        - ndvi_p10
+        - ndvi_p90
+        - ndvi_std
+        - frac_ndvi_gt
+        - masked_ratio
+        fusion.tabular_features:
+        - rain_mm
+        - avg_temp
+        - soil_wetness
+        - solar_rad
+        fusion.target: yield_hg_ha
+        model:
+          latent_dim: 16
+          dropout: 0.1
+          types:
+          - image_only
+          - tabular_only
+          - simple_fusion
+          - selected_fusion
+        paths.manifests: manifests
+        paths.processed: data/processed
+        paths.reports: reports
+        project.seed: 42
+        training:
+          seeds:
+          - 42
+          - 43
+          - 44
+          batch_size: 64
+          epochs: 100
+          learning_rate: 0.001
+          weight_decay: 0.0001
+          early_stopping_patience: 12
+          modality_dropout: 0.1
+          num_workers: 0
+          device: auto
+          tracking_uri: sqlite:///mlflow.db
+          tracking_experiment: rendement-agricole-task4
+          scientific_data_approved: true
+          author: Medazizhamdi
+    outs:
+    - path: manifests/stages/evaluate.json
+      hash: md5
+      md5: 7d335c37b875925b90eb5c2a521fd4d2
+      size: 113398
+    - path: reports/evaluation_summary.json
+      hash: md5
+      md5: 5cab5ad944c2c262acf74ea65bab0ff4
+      size: 104315
+    - path: reports/metrics.json
+      hash: md5
+      md5: 525b43e7c04d3e1f1b36e7edca790de2
+      size: 2057
+    - path: reports/predictions_individual.csv
+      hash: md5
+      md5: 9559ab1d0b63e15bc348de9532484a6b
+      size: 69595
+    - path: reports/stage_stats/evaluate.json
+      hash: md5
+      md5: 5cab5ad944c2c262acf74ea65bab0ff4
+      size: 104315
+  report:
+    cmd: python -m src.pipeline --config configs/params.yaml --steps report 
+      --stage-only
+    deps:
+    - path: reports/coverage.json
+      hash: md5
+      md5: bd10a3655f916bfcbfa039b094c1d743
+      size: 1104
+    - path: reports/evaluation_summary.json
+      hash: md5
+      md5: 5cab5ad944c2c262acf74ea65bab0ff4
+      size: 104315
+    - path: reports/fusion_forward.json
+      hash: md5
+      md5: 0a084f5a19eae595701acf79f3fe05ab
+      size: 594
+    - path: reports/quality_raw.json
+      hash: md5
+      md5: dcc2b428b4947f9bef55242f8f7de768
+      size: 197199
+    - path: reports/stage_stats/align.json
+      hash: md5
+      md5: 9dee20041abd5aab6ad14eef5644cd59
+      size: 1339
+    - path: reports/stage_stats/evaluate.json
+      hash: md5
+      md5: 5cab5ad944c2c262acf74ea65bab0ff4
+      size: 104315
+    - path: reports/stage_stats/fusion.json
+      hash: md5
+      md5: 0a084f5a19eae595701acf79f3fe05ab
+      size: 594
+    - path: reports/stage_stats/ingest.json
+      hash: md5
+      md5: a243c01225235e0cd8e3e82b1f01ea55
+      size: 196
+    - path: reports/stage_stats/intermodal.json
+      hash: md5
+      md5: 7c8897a6bb2d6eed8091b40dbc3f0271
+      size: 37
+    - path: reports/stage_stats/preprocess.json
+      hash: md5
+      md5: 13295326992bdba9e332bca63e71951b
+      size: 378
+    - path: reports/stage_stats/split.json
+      hash: md5
+      md5: 664e8701ab0148cfce6d666ebf1997f8
+      size: 835
+    - path: reports/stage_stats/tabular.json
+      hash: md5
+      md5: 4af8835fb1cd30985e4db22b0d8010f0
+      size: 351
+    - path: reports/stage_stats/train.json
+      hash: md5
+      md5: ae92e15f2b9ec109e47403213e5fd4b6
+      size: 4715
+    - path: reports/stage_stats/validate.json
+      hash: md5
+      md5: 9b46e4ad96e2db1d1ca0ecde556263f1
+      size: 189519
+    - path: reports/training_curves.csv
+      hash: md5
+      md5: 05705b78fb617bf387359defb642ad77
+      size: 67064
+    - path: reports/training_summary.json
+      hash: md5
+      md5: 3382f5558e00c137cc98cf0a404523d2
+      size: 5291
+    - path: src/config.py
+      hash: md5
+      md5: 286e2f078af83abac7713d4761aa404e
+      size: 20175
+    - path: src/errors.py
+      hash: md5
+      md5: 1ed49f6e2b4a60f5bfbd7474b1817bf3
+      size: 122
+    - path: src/logging_utils.py
+      hash: md5
+      md5: 8a5e4a7fa51b4a00534a8559d96e2cd6
+      size: 6211
+    - path: src/pipeline.py
+      hash: md5
+      md5: a39e619f12c25b7534228f4983f2d2dc
+      size: 10989
+    - path: src/reporting
+      hash: md5
+      md5: 8986142ab41d22a2bf1f225b649c3e8d.dir
+      size: 7822
+      nfiles: 2
+    params:
+      configs/params.yaml:
+        fusion.target: yield_hg_ha
+        paths.manifests: manifests
+        paths.reports: reports
+        preprocessing:
+          boa_offset: 1000
+          ndvi_gt: 0.4
+          scl_bad:
+          - 0
+          - 1
+          - 3
+          - 8
+          - 9
+          - 10
+          - 11
+          scl_excluded:
+          - 2
+          - 6
+          grid:
+          - 4
+          - 4
+          roi: true
+        project.name: rendement-agricole-multimodal
+        project.seed: 42
+        quality:
+          max_missing_ratio: 0.1
+          max_masked_ratio: 0.6
+          ndvi_mean_range:
+          - -0.2
+          - 1.0
+          min_rows_per_year: 10
+          require_overlap: true
+        reporting:
+          data_card: reports/data_card.md
+          stats: reports/pipeline_stats.json
+          quality_html: reports/quality_report.html
+        tabular:
+          source: owid_nasa_power
+          crop: Wheat
+          year_min: 2017
+          year_max: 2024
+          drop_incomplete: true
+    outs:
+    - path: manifests/stages/report.json
+      hash: md5
+      md5: a0b166386041ab147d59e354b7fef362
+      size: 2886
+    - path: reports/data_card.md
+      hash: md5
+      md5: 1ea7b414a5092a7c8b0d0f8fa8aec389
+      size: 3096
+    - path: reports/pipeline_stats.json
+      hash: md5
+      md5: 296332fda0d0d23600be31b200a818bf
+      size: 351762
+    - path: reports/quality_report.html
+      hash: md5
+      md5: 004d117bbbef70b35219d75f9e310180
+      size: 249704
+    - path: reports/stage_stats/report.json
+      hash: md5
+      md5: 05135fcc63d4dc7fdf4a1f10a1632a81
+      size: 136

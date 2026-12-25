@@ -17,6 +17,10 @@ jobs:
         run: pip install -r requirements.txt
       - name: Vérifier les configurations YAML
         run: python -c "from src.config import load_config; load_config('configs/params.yaml'); load_config('configs/params.sample.yaml')"
+      - name: Vérifier le graphe DVC et les contrats d'étapes
+        run: |
+          dvc dag
+          python -m pytest -q tests/test_config.py
       - name: Lint
         run: ruff check src tests scripts --select E,F --ignore E501
       - name: Compiler les sources
@@ -27,3 +31,91 @@ jobs:
         run: python -m pytest -q
       - name: Pipeline technique hors-ligne sur fixtures synthétiques
         run: python -m src.pipeline --config configs/params.sample.yaml --offline --smoke-test-only
+      - name: Contrôle d'alignement et de découpage sur fixtures
+        run: python scripts/check_alignment.py --config configs/params.sample.yaml --out reports/check_alignment.json
+      - name: Entraînement smoke test (1 époque, CPU)
+        env:
+          MLFLOW_TRACKING_URI: sqlite:///mlflow-ci.db
+        run: python -m src.training.cli --config configs/params.sample.yaml --smoke-test-only
+      - name: Évaluation smoke test
+        env:
+          MLFLOW_TRACKING_URI: sqlite:///mlflow-ci.db
+        run: python -m src.evaluation.cli --config configs/params.sample.yaml --smoke-test-only
+      - name: Optimisation TPE smoke (validation uniquement)
+        env:
+          MLFLOW_TRACKING_URI: sqlite:///mlflow-ci.db
+        run: |
+          python -m src.training.optimize --config configs/params.sample.yaml --smoke-test-only
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          payload = json.loads(Path("tests/fixtures/build/reports/optimization_summary.json").read_text())
+          assert payload["sampler"] == "tpe" and payload["pruner"] == "median"
+          assert payload["validation_only"] is True and payload["test_set_used"] is False
+          assert payload["final_model_selected"] is False
+          assert payload["n_trials"] == 4 and payload["comparable_budget"] is True
+          assert payload["variants"] == ["image_only", "tabular_only", "simple_fusion", "selected_fusion"]
+          assert all(item["n_trials"] == 4 for item in payload["per_variant"].values())
+          print("OK : budget HPO comparable par variante, test verrouillé")
+          PY
+      - name: Analyse Optuna smoke (5 graines, validation uniquement)
+        env:
+          MLFLOW_TRACKING_URI: sqlite:///mlflow-ci.db
+        run: |
+          python -m src.training.optimize_analysis --config configs/params.sample.yaml --smoke-test-only
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          payload = json.loads(Path("tests/fixtures/build/reports/optimization_analysis.json").read_text())
+          assert payload["validation_only"] is True and payload["test_set_used"] is False
+          assert all(v["n_seeds"] == 5 for v in payload["evaluation_seeds_5"].values())
+          assert payload["importance"]["top_drivers"]
+          print("OK : analyse Optuna sur 5 graines, test verrouillé")
+          PY
+      - name: Agrégation smoke de la Partie A
+        run: |
+          python -m src.evaluation.aggregate \
+            --summary tests/fixtures/build/reports/evaluation_summary.json \
+            --out-json tests/fixtures/build/reports/partie_e_summary.json \
+            --out-md tests/fixtures/build/reports/partie_e_table.md
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          payload = json.loads(Path("tests/fixtures/build/reports/partie_e_summary.json").read_text())
+          assert len(payload["rows"]) == 4, "Les 4 variantes doivent apparaître dans l'agrégation"
+          assert Path("tests/fixtures/build/reports/partie_e_table.md").is_file()
+          print("OK : tableau statistique smoke généré")
+          PY
+      - name: Smoke Tâche 5 (erreurs, robustesse, XAI, sélection & model card)
+        env:
+          MLFLOW_TRACKING_URI: sqlite:///mlflow-ci.db
+        run: |
+          python -m src.evaluation.error_analysis --config configs/params.sample.yaml --smoke-test-only
+          python -m src.evaluation.robustness --config configs/params.sample.yaml --smoke-test-only
+          python -m src.evaluation.explainability --config configs/params.sample.yaml --smoke-test-only
+          python -m src.evaluation.select_model --config configs/params.sample.yaml --smoke-test-only
+      - name: Vérifier les runs MLflow et les tags anti-confusion
+        run: |
+          python - <<'PY'
+          import mlflow
+          mlflow.set_tracking_uri("sqlite:///mlflow-ci.db")
+          exp = mlflow.get_experiment_by_name("rendement-agricole-task4-smoke")
+          if exp is None:
+              raise SystemExit("Expérience smoke MLflow introuvable")
+          runs = mlflow.search_runs(experiment_ids=[exp.experiment_id])
+          assert len(runs) > 0, "Aucun run smoke enregistré dans MLflow"
+          for _, r in runs.iterrows():
+              assert r.get("tags.synthetic_test_only") == "true", "Tag synthetic_test_only manquant"
+              assert r.get("tags.scientific_evaluation") == "false", "Tag scientific_evaluation manquant"
+          print(f"OK : {len(runs)} run(s) smoke conformes")
+          PY
+      - name: Téléverser les artefacts de vérification
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task4-smoke-artifacts
+          path: |
+            tests/fixtures/build/reports
+            reports/check_alignment.json
+            mlflow-ci.db
+          if-no-files-found: warn

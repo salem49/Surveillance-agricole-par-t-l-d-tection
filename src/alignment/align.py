@@ -115,20 +115,25 @@ def align_modalities(cfg: dict) -> dict[str, Any]:
     coverage_path = reports / "coverage.json"
     coverage_path.unlink(missing_ok=True)
 
+    tabular_features = get(
+        cfg, "fusion.tabular_features", ["rain_mm", "pesticides_t", "avg_temp"]
+    )
+    target_col = get(cfg, "fusion.target", "yield_hg_ha")
+
     tabular = _read_rows(interim / "tabular.csv")
     images = _read_rows(interim / "ndvi" / "image_features.csv")
     tabular_rows = []
     for index, row in enumerate(tabular, start=2):
         try:
-            tabular_rows.append({
+            record: dict[str, Any] = {
                 "Area": row["Area"],
                 "Item": row["Item"],
                 "Year": int(row["Year"]),
-                "yield_hg_ha": float(row["yield_hg_ha"]),
-                "rain_mm": float(row["rain_mm"]),
-                "pesticides_t": float(row["pesticides_t"]),
-                "avg_temp": float(row["avg_temp"]),
-            })
+                target_col: float(row[target_col]),
+            }
+            for col in tabular_features:
+                record[col] = float(row[col])
+            tabular_rows.append(record)
         except (KeyError, TypeError, ValueError) as exc:
             raise QualityGateError(f"Ligne tabulaire invalide pour l'alignement ({index}): {exc}") from exc
 
@@ -158,7 +163,7 @@ def align_modalities(cfg: dict) -> dict[str, Any]:
         return {"coverage": coverage, "rows": 0}
 
     columns = [
-        "Area", "Item", "Year", "yield_hg_ha", "rain_mm", "pesticides_t", "avg_temp",
+        "Area", "Item", "Year", target_col, *tabular_features,
         *IMAGE_COLUMNS,
     ]
     with target.open("w", encoding="utf-8", newline="") as fh:

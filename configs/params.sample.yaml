@@ -81,6 +81,31 @@ training:
   scientific_data_approved: false
   author: Medazizhamdi
 
+# Budget réduit et comparable par variante pour le smoke test synthétique.
+optimization:
+  variants: [image_only, tabular_only, simple_fusion, selected_fusion]
+  reference_candidate: selected_fusion
+  final_model_selected: false
+  sampler: tpe
+  pruner: median
+  seed: 42
+  n_trials: 4
+  timeout_seconds: 120
+  max_epochs: 2
+  early_stopping_patience: 1
+  prune_startup_trials: 2
+  prune_warmup_epochs: 1
+  prune_interval: 1
+  robustness_seeds: [42]
+  search_space:
+    hidden: [8, 16]
+    latent_dim: [8]
+    dropout: [0.0, 0.1]
+    learning_rate: [0.0005, 0.002]
+    weight_decay: [0.0001, 0.001]
+    batch_size: [2]
+    modality_dropout: [0.0, 0.1]
+
 reporting:
   data_card: tests/fixtures/build/reports/data_card.md
   stats: tests/fixtures/build/reports/pipeline_stats.json

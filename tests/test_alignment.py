@@ -177,3 +177,36 @@ def test_temporal_split_rejects_configured_year_overlap_and_nonchronological_per
     nonchronological = {"split": {"train_years": [2008, 2010], "val_years": [2009], "test_years": [2011]}}
     with pytest.raises(QualityGateError, match="strictement ordonnées"):
         temporal_split(nonchronological, rows)
+
+
+def _multiple_rows(years, count):
+    return [
+        {"Area": f"Area{i}", "Item": "Wheat", "Year": year,
+         "yield_hg_ha": 10000.0 + i, "rain_mm": 400.0,
+         "pesticides_t": 100.0, "avg_temp": 18.0}
+        for year in years for i in range(count)
+    ]
+
+
+def test_check_split_enforces_scientific_size_and_per_year_minima():
+    cfg = {"split": {
+        "train_years": [2008], "val_years": [2009, 2010], "test_years": [2011],
+        "min_train_rows": 3, "min_val_rows": 2, "min_test_rows": 2,
+        "min_rows_per_year": 2,
+    }}
+    splits = {
+        "train": _multiple_rows([2008], 3),
+        "val": _multiple_rows([2009], 1) + _multiple_rows([2010], 1),
+        "test": _multiple_rows([2011], 2),
+    }
+    too_small = dict(splits, train=_multiple_rows([2008], 2))
+    with pytest.raises(QualityGateError, match="seuil scientifique"):
+        check_split(cfg, too_small)
+
+    with pytest.raises(QualityGateError, match="années sous le seuil"):
+        check_split(cfg, splits)
+
+    dense = dict(splits, val=_multiple_rows([2009], 2) + _multiple_rows([2010], 2))
+    result = check_split(cfg, dense)
+    assert result["sizes"] == {"train": 3, "val": 4, "test": 2}
+    assert result["per_year"]["train"] == {2008: 3}

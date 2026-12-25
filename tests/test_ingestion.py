@@ -6,12 +6,14 @@ pytest.importorskip("rasterio", reason="dépendances géospatiales requises")
 pytest.importorskip("planetary_computer", reason="dépendances d'ingestion STAC requises")
 pytest.importorskip("pystac_client", reason="dépendances d'ingestion STAC requises")
 
+from src.ingestion import image as image_module  # noqa: E402
 from src.ingestion.image import (  # noqa: E402
     _existing_scene,
     _overlap_ratio,
     dedupe_items,
     select_items,
 )
+from src.errors import QualityGateError  # noqa: E402
 
 ROI = [9.5, 36.7, 10.3, 37.1]
 NORTH = (9.0, 36.85, 10.0, 37.8)   # tuile 32SPG : recouvre le nord du bbox
@@ -85,3 +87,37 @@ def test_existing_scene_matches_tile_and_date_across_item_versions(tmp_path):
 
     (tmp_path / f"{stem}_SCL.tif").unlink()
     assert _existing_scene(tmp_path, "32SPG", "2023-06-29", ["B04", "B08", "SCL"]) is None
+
+
+def test_windowed_fetch_has_no_implicit_full_download_fallback(monkeypatch, tmp_path):
+    def fail(*args, **kwargs):
+        raise QualityGateError("lecture fenêtrée impossible")
+
+    called = []
+    monkeypatch.setattr(image_module, "_windowed_download", fail)
+    monkeypatch.setattr(image_module, "_download_band", lambda *a, **k: called.append(True))
+
+    with pytest.raises(QualityGateError, match="fenêtrée"):
+        image_module._fetch_band(None, "B04", tmp_path, ROI, "windowed")
+    assert called == []
+
+
+def test_signed_band_href_strips_stale_sas_and_refreshes_on_demand(monkeypatch):
+    class FakeCache:
+        def __init__(self):
+            self.clears = 0
+
+        def clear(self):
+            self.clears += 1
+
+    cache = FakeCache()
+    seen = []
+    monkeypatch.setattr(image_module.pc.sas, "TOKEN_CACHE", cache)
+    monkeypatch.setattr(image_module.pc, "sign_url", lambda href: seen.append(href) or "https://signed")
+    item = SimpleNamespace(assets={"B04": SimpleNamespace(href="https://host/B04.tif?se=old&sig=old")})
+
+    assert image_module._signed_band_href(item, "B04") == "https://signed"
+    assert seen == ["https://host/B04.tif"]
+    assert cache.clears == 0
+    image_module._signed_band_href(item, "B04", refresh=True)
+    assert cache.clears == 1

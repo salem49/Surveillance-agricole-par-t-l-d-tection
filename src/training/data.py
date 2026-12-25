@@ -36,7 +36,10 @@ class MultimodalCSVDataset(Dataset):
                 raise ValueError(f"Valeur non finie ligne {index}")
             if not (img_mask or tab_mask):
                 raise ValueError(f"Les deux modalités sont absentes ligne {index}")
-            self.image.append(img); self.tabular.append(tab); self.masks.append([img_mask, tab_mask]); self.targets.append(y)
+            self.image.append(img)
+            self.tabular.append(tab)
+            self.masks.append([img_mask, tab_mask])
+            self.targets.append(y)
             self.keys.append({key: row.get(key, "") for key in ("Area", "Item", "Year")})
         self.image = np.stack(self.image)
         self.tabular = np.stack(self.tabular)

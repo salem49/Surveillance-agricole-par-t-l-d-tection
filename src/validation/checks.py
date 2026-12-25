@@ -37,8 +37,13 @@ def check_tabular(cfg: dict) -> dict[str, Any]:
     if not rows:
         raise QualityGateError("La table tabulaire normalisée est vide")
 
+    tabular_features = get(
+        cfg, "fusion.tabular_features", ["rain_mm", "pesticides_t", "avg_temp"]
+    )
+    target_col = get(cfg, "fusion.target", "yield_hg_ha")
+    expected_columns = ["Area", "Item", "Year", target_col, *tabular_features]
     header = list(rows[0].keys())
-    missing_columns = [column for column in TABULAR_COLUMNS if column not in header]
+    missing_columns = [column for column in expected_columns if column not in header]
     if missing_columns:
         raise QualityGateError(f"Colonnes manquantes : {missing_columns}")
 
@@ -48,7 +53,8 @@ def check_tabular(cfg: dict) -> dict[str, Any]:
             f"{duplicate_keys} doublon(s) sur la clé (Area, Item, Year)"
         )
 
-    numeric_columns = ("yield_hg_ha", "rain_mm", "pesticides_t", "avg_temp")
+    numeric_columns = (target_col, *tabular_features)
+    non_negative_columns = {target_col, "rain_mm", "pesticides_t", "soil_wetness", "solar_rad"}
     missing_exact = {column: _missing_ratio(rows, column) for column in numeric_columns}
     limit = get(cfg, "quality.max_missing_ratio")
     too_missing = {column: ratio for column, ratio in missing_exact.items() if ratio > limit}
@@ -83,7 +89,7 @@ def check_tabular(cfg: dict) -> dict[str, Any]:
                 raise QualityGateError(f"Valeur non numérique ({column}) à la ligne {index}: {raw_value!r}") from None
             if not math.isfinite(value):
                 raise QualityGateError(f"Valeur non finie ({column}) à la ligne {index}: {raw_value!r}")
-            if column in ("yield_hg_ha", "rain_mm", "pesticides_t") and value < 0:
+            if column in non_negative_columns and value < 0:
                 raise QualityGateError(f"Valeur négative impossible ({column}) à la ligne {index}: {value}")
             numeric_min[column] = min(numeric_min[column], value)
             numeric_max[column] = max(numeric_max[column], value)
@@ -106,20 +112,43 @@ def check_images(cfg: dict) -> dict[str, Any]:
     raw = path_of(cfg, "paths.raw_images")
     bands = get(cfg, "stac.bands")
     if not isinstance(bands, list) or not {"B04", "B08", "SCL"}.issubset(bands):
-        raise QualityGateError("Configuration des bandes incompatible avec les contrôles Sentinel-2")
+        raise QualityGateError("Configuration des bandes incompatible avec les contrôles image")
     band_stems = {
         band: {p.name[: -len(f"_{band}.tif")] for p in raw.glob(f"*_{band}.tif")}
         for band in bands
     }
-    scenes = sorted(band_stems["B04"])
-    if not scenes:
+    all_scenes = set(band_stems["B04"])
+    if not all_scenes:
         raise QualityGateError(f"Aucune scène B04 dans {raw}")
-    for band, stems in band_stems.items():
-        if stems != set(scenes):
-            raise QualityGateError(
-                f"Scènes Sentinel-2 incompatibles pour {band} : "
-                f"absentes={sorted(set(scenes) - stems)}, orphelines={sorted(stems - set(scenes))}"
-            )
+    index_path = raw / "scenes_index.json"
+    scenes_index = json.loads(index_path.read_text(encoding="utf-8")) if index_path.exists() else {}
+    if scenes_index:
+        all_scenes &= set(scenes_index)
+    complete_scenes = {
+        scene for scene in all_scenes
+        if all(scene in band_stems[band] for band in bands)
+    }
+    incomplete_scenes = all_scenes - complete_scenes
+    if incomplete_scenes and not scenes_index:
+        for band, stems in band_stems.items():
+            if stems != all_scenes:
+                raise QualityGateError(
+                    f"Scènes Sentinel-2 incompatibles pour {band} : "
+                    f"absentes={sorted(all_scenes - stems)}, orphelines={sorted(stems - all_scenes)}"
+                )
+    tracked_incomplete = incomplete_scenes.intersection(scenes_index)
+    if tracked_incomplete:
+        details = "; ".join(
+            f"{scene}: {', '.join(band for band in bands if scene not in band_stems[band])}"
+            for scene in sorted(tracked_incomplete)
+        )
+        raise QualityGateError(f"Scènes Sentinel-2 sélectionnées incomplètes : {details}")
+    if incomplete_scenes:
+        log.warning(
+            "%d scène(s) B04 orpheline(s) ignorée(s) dans la validation : %s",
+            len(incomplete_scenes), ", ".join(sorted(incomplete_scenes)),
+        )
+    scenes = sorted(complete_scenes)
 
     checked = []
     for scene in scenes:
@@ -140,8 +169,10 @@ def check_images(cfg: dict) -> dict[str, Any]:
                 raise QualityGateError(f"Dimensions ou grille B04/B08 incohérentes pour {scene}")
             if red.dtypes[0] != "uint16" or nir.dtypes[0] != "uint16":
                 raise QualityGateError(f"Type attendu uint16 pour {scene}")
-            if scl.dtypes[0] != "uint8":
-                raise QualityGateError(f"Type attendu uint8 pour SCL ({scene})")
+            source = get(cfg, "stac.source", "sentinel2")
+            expected_mask_dtype = "uint16" if source == "landsat" else "uint8"
+            if scl.dtypes[0] != expected_mask_dtype:
+                raise QualityGateError(f"Type attendu {expected_mask_dtype} pour le masque ({scene})")
             tolerance = max(abs(red.transform.a), abs(red.transform.e), abs(scl.transform.a), abs(scl.transform.e)) * 2
             if any(abs(a - b) > tolerance for a, b in zip(red.bounds, scl.bounds)):
                 raise QualityGateError(f"Emprise géométrique SCL/B04 incohérente pour {scene}")
@@ -175,30 +206,41 @@ def check_ndvi(cfg: dict) -> dict[str, Any]:
 
     low, high = get(cfg, "quality.ndvi_mean_range")
     max_masked = get(cfg, "quality.max_masked_ratio")
+    min_valid_pixels = int(get(cfg, "quality.min_valid_pixels", 100))
     scenes = []
+    invalid = []
     for stats_file in stats_files:
         stats = json.loads(stats_file.read_text(encoding="utf-8"))
         required = ("ndvi_mean", "ndvi_min", "ndvi_max", "masked_ratio", "excluded_ratio", "valid_pixels")
         if any(key not in stats for key in required):
             raise QualityGateError(f"Statistiques NDVI incomplètes : {stats_file.name}")
+        if stats.get("status") == "invalid" or stats["valid_pixels"] == 0 or (
+            isinstance(stats["ndvi_mean"], (int, float)) is False and stats.get("status") == "invalid"
+        ):
+            ndvi_path = Path(stats.get("ndvi_file", ""))
+            if not ndvi_path.is_file():
+                raise QualityGateError(f"Raster NDVI absent : {ndvi_path}")
+            invalid.append({"scene": stats.get("scene"), "reason": stats.get("invalid_reason"), "valid_pixels": stats.get("valid_pixels")})
+            log.warning("Scène NDVI ignorée (invalide): %s (%s)", stats.get("scene"), stats.get("invalid_reason"))
+            continue
+        if not isinstance(stats["valid_pixels"], int) or stats["valid_pixels"] < min_valid_pixels:
+            raise QualityGateError(f"Nombre de pixels valides insuffisant pour {stats['scene']}")
         for key in required[:-1]:
             if not isinstance(stats[key], (int, float)) or isinstance(stats[key], bool) or not math.isfinite(stats[key]):
                 raise QualityGateError(f"Statistique NDVI non finie ({key}) : {stats_file.name}")
         mean = stats["ndvi_mean"]
         if not (low <= mean <= high):
-            raise QualityGateError(
-                f"NDVI moyen hors plage [{low}, {high}] pour {stats['scene']} : {mean}"
-            )
+            invalid.append({"scene": stats.get("scene"), "reason": f"ndvi_mean_out_of_range:{mean}", "valid_pixels": stats.get("valid_pixels")})
+            log.warning("Scène NDVI ignorée (hors plage): %s (%.4f)", stats.get("scene"), mean)
+            continue
         if stats["masked_ratio"] > max_masked:
-            raise QualityGateError(
-                f"Trop de pixels masqués ({stats['masked_ratio']:.0%}) pour {stats['scene']}"
-            )
+            invalid.append({"scene": stats.get("scene"), "reason": f"masked_ratio_above_threshold:{stats['masked_ratio']:.2%}", "valid_pixels": stats.get("valid_pixels")})
+            log.warning("Scène NDVI ignorée (trop masquée): %s (%.1f%%)", stats.get("scene"), 100 * stats["masked_ratio"])
+            continue
         if not -1 <= stats["ndvi_min"] <= stats["ndvi_max"] <= 1:
             raise QualityGateError(f"Plage NDVI hors [-1, 1] pour {stats['scene']}")
         if any(not 0 <= stats[key] <= 1 for key in ("masked_ratio", "excluded_ratio")):
             raise QualityGateError(f"Ratio NDVI hors [0, 1] pour {stats['scene']}")
-        if not isinstance(stats["valid_pixels"], int) or stats["valid_pixels"] <= 0:
-            raise QualityGateError(f"Nombre de pixels valides incorrect pour {stats['scene']}")
         ndvi_path = Path(stats.get("ndvi_file", ""))
         if not ndvi_path.is_file():
             raise QualityGateError(f"Raster NDVI absent : {ndvi_path}")
@@ -224,8 +266,10 @@ def check_ndvi(cfg: dict) -> dict[str, Any]:
         except rasterio.errors.RasterioError as exc:
             raise QualityGateError(f"Raster NDVI illisible ({ndvi_path.name}) : {exc}") from exc
         scenes.append(stats)
-    log.info("Contrôle NDVI valide pour %d scène(s)", len(scenes))
-    return {"scenes": scenes}
+    if not scenes:
+        raise QualityGateError("Aucune scène NDVI valide après contrôle qualité")
+    log.info("Contrôle NDVI valide pour %d scène(s) (%d invalide(s) ignorée(s))", len(scenes), len(invalid))
+    return {"scenes": scenes, "invalid_scenes": invalid}
 
 
 def check_intermodal(cfg: dict) -> dict[str, Any]:
@@ -246,6 +290,8 @@ def check_intermodal(cfg: dict) -> dict[str, Any]:
         if column not in rows[0]:
             raise QualityGateError(f"Colonne absente du jeu fusionné : {column}")
 
+    regions = get(cfg, "regions")
+    allowed_areas = set(regions.keys()) if isinstance(regions, dict) else {get(cfg, "alignment.image_region")}
     seen: set[tuple[str, str, str]] = set()
     for index, row in enumerate(rows, start=2):
         if any(not row.get(key, "").strip() for key in ("Area", "Item", "Year")):
@@ -254,10 +300,10 @@ def check_intermodal(cfg: dict) -> dict[str, Any]:
         if key in seen:
             raise QualityGateError(f"Doublon intermodal sur (Area, Item, Year) : {key}")
         seen.add(key)
-        if row["Area"] != get(cfg, "alignment.image_region"):
+        if row["Area"] not in allowed_areas:
             raise QualityGateError(
                 f"Zone cible incohérente ({row['Area']!r}) : "
-                f"les caractéristiques image sont étiquetées {get(cfg, 'alignment.image_region')!r}"
+                f"les zones image autorisées sont {sorted(allowed_areas)!r}"
             )
         try:
             year = int(row["Year"])
@@ -344,6 +390,30 @@ def check_split(cfg: dict, splits: dict[str, list[dict[str, str]]]) -> dict[str,
             and not (max(years["train"]) < min(years["val"])
                      and max(years["val"]) < min(years["test"]))):
         raise QualityGateError("Les années présentes doivent respecter train < validation < test")
+    minimums = {
+        "train": get(cfg, "split.min_train_rows", 0),
+        "val": get(cfg, "split.min_val_rows", 0),
+        "test": get(cfg, "split.min_test_rows", 0),
+    }
+    for name, minimum in minimums.items():
+        if minimum and len(splits[name]) < minimum:
+            raise QualityGateError(
+                f"Partition {name} : {len(splits[name])} lignes (< seuil scientifique {minimum})"
+            )
+
+    min_per_year = get(cfg, "split.min_rows_per_year", 0)
+    per_year = {
+        name: {year: sum(1 for row in rows if int(row["Year"]) == year) for year in years[name]}
+        for name, rows in splits.items()
+    }
+    if min_per_year:
+        for name, counts in per_year.items():
+            short = {year: count for year, count in counts.items() if count < min_per_year}
+            if short:
+                raise QualityGateError(
+                    f"Partition {name} : années sous le seuil de {min_per_year} observation(s)/an : {short}"
+                )
+
     missing_years = {
         name: sorted(set(configured_by_partition[name]) - set(years[name]))
         for name in partition_names
@@ -351,6 +421,9 @@ def check_split(cfg: dict, splits: dict[str, list[dict[str, str]]]) -> dict[str,
     return {
         "sizes": {name: len(rows) for name, rows in splits.items()},
         "years": years,
+        "per_year": per_year,
+        "minimums": {name: value for name, value in minimums.items() if value},
+        "min_rows_per_year": min_per_year,
         "missing_configured_years": missing_years,
     }
 

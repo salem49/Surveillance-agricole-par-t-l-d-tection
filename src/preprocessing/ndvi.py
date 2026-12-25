@@ -18,7 +18,7 @@ from src.config import get, path_of
 from src.errors import QualityGateError
 from src.logging_utils import get_logger
 
-STEM_RE = re.compile(r"_(\d{8})T")
+STEM_RE = re.compile(r"_(\d{8})(?:T|_)")
 STRIP_ROWS = 1024
 HIST_BINS = 1000
 
@@ -51,7 +51,53 @@ def _percentile(counts: np.ndarray, edges: np.ndarray, q: float) -> float | None
     return float(edges[min(int(np.searchsorted(cdf, q)), len(edges) - 1)])
 
 
-def compute_scene(prefix: str, cfg: dict) -> dict[str, Any]:
+def _record_invalid_scene(
+    prefix: str,
+    ndvi_path: Path,
+    stats_path: Path,
+    profile: dict,
+    *,
+    reason: str,
+    region: str | None,
+    year: int,
+    cfg: dict,
+    n_cloud: int,
+    n_excluded: int,
+    total_pixels: int,
+    n_valid: int,
+) -> dict[str, Any]:
+    log = get_logger()
+    if not ndvi_path.exists():
+        with rasterio.open(ndvi_path, "w", **profile) as dst:
+            dst.write(np.full((profile["height"], profile["width"]), np.nan, dtype="float32"), 1)
+    stats = {
+        "scene": prefix,
+        "area": region,
+        "year": year,
+        **({"Item": get(cfg, "tabular.crop")} if get(cfg, "tabular.crop") else {}),
+        "status": "invalid",
+        "invalid_reason": reason,
+        "ndvi_mean": None,
+        "ndvi_median": None,
+        "ndvi_p10": None,
+        "ndvi_p90": None,
+        "ndvi_std": None,
+        "ndvi_min": None,
+        "ndvi_max": None,
+        "frac_ndvi_gt": None,
+        "masked_ratio": round(n_cloud / total_pixels, 4) if total_pixels else None,
+        "excluded_ratio": round(n_excluded / total_pixels, 4) if total_pixels else None,
+        "valid_pixels": int(n_valid),
+        "grid": [None] * (int(get(cfg, "preprocessing.grid", [4, 4])[0]) * int(get(cfg, "preprocessing.grid", [4, 4])[1])),
+        "grid_shape": list(get(cfg, "preprocessing.grid", [4, 4])),
+        "ndvi_file": str(ndvi_path),
+    }
+    stats_path.write_text(json.dumps(stats, indent=2, ensure_ascii=False), encoding="utf-8")
+    log.warning("%s : scène NDVI invalide (%s, valid_pixels=%d)", prefix, reason, n_valid)
+    return stats
+
+
+def compute_scene(prefix: str, cfg: dict, scene_meta: dict[str, Any] | None = None) -> dict[str, Any]:
     log = get_logger()
     raw = path_of(cfg, "paths.raw_images")
     out_dir = path_of(cfg, "paths.interim") / "ndvi"
@@ -63,12 +109,18 @@ def compute_scene(prefix: str, cfg: dict) -> dict[str, Any]:
         log.info("%s : NDVI déjà calculé, ignoré", prefix)
         return json.loads(stats_path.read_text(encoding="utf-8"))
 
-    offset = get(cfg, "preprocessing.boa_offset")
-    bad_classes = np.array(get(cfg, "preprocessing.scl_bad"), dtype="uint8")
-    excluded_classes = np.array(get(cfg, "preprocessing.scl_excluded", []), dtype="uint8")
+    offset = (
+        scene_meta["boa_offset"]
+        if scene_meta and "boa_offset" in scene_meta
+        else get(cfg, "preprocessing.boa_offset")
+    )
+    source = get(cfg, "stac.source", "sentinel2")
+    bad_classes = np.array(get(cfg, "preprocessing.scl_bad"), dtype="uint16")
+    excluded_classes = np.array(get(cfg, "preprocessing.scl_excluded", []), dtype="uint16")
     threshold = get(cfg, "preprocessing.ndvi_gt")
     grid_rows, grid_cols = get(cfg, "preprocessing.grid", [4, 4])
-    region = get(cfg, "alignment.image_region")
+    region = scene_meta["area"] if scene_meta else get(cfg, "alignment.image_region")
+    roi_bbox = scene_meta["bbox"] if scene_meta else get(cfg, "stac.bbox")
 
     match = STEM_RE.search(prefix)
     if not match:
@@ -83,7 +135,7 @@ def compute_scene(prefix: str, cfg: dict) -> dict[str, Any]:
         col_off = row_off = 0
         if get(cfg, "preprocessing.roi", True):
             west, south, east, north = transform_bounds(
-                "EPSG:4326", red_src.crs, *get(cfg, "stac.bbox")
+                "EPSG:4326", red_src.crs, *roi_bbox
             )
             win = from_bounds(west, south, east, north, transform=red_src.transform)
             win = win.round_offsets().round_lengths()
@@ -127,17 +179,29 @@ def compute_scene(prefix: str, cfg: dict) -> dict[str, Any]:
                     row_off + row0: row_off + row0 + rows, col_off: col_off + width
                 ]
 
-                cloud_invalid = (
-                    (red_dn <= 0) | (nir_dn <= 0) | np.isin(scl_strip, bad_classes)
-                )
-                excluded = np.isin(scl_strip, excluded_classes)
+                if source == "landsat":
+                    bad_bits = sum(1 << bit for bit in (0, 1, 2, 3, 4, 5))
+                    cloud_invalid = (
+                        (red_dn <= 0) | (nir_dn <= 0)
+                        | ((scl_strip.astype("uint16") & bad_bits) != 0)
+                    )
+                    excluded = (scl_strip.astype("uint16") & (1 << 7)) != 0
+                else:
+                    cloud_invalid = (
+                        (red_dn <= 0) | (nir_dn <= 0) | np.isin(scl_strip, bad_classes)
+                    )
+                    excluded = np.isin(scl_strip, excluded_classes)
                 valid = ~cloud_invalid & ~excluded
                 n_cloud += int(cloud_invalid.sum())
                 n_excluded += int(excluded.sum())
                 red = red_dn.astype("float32")
                 nir = nir_dn.astype("float32")
-                red -= offset
-                nir -= offset
+                if source == "landsat":
+                    red = red * 0.0000275 - 0.2
+                    nir = nir * 0.0000275 - 0.2
+                else:
+                    red -= offset
+                    nir -= offset
                 denom = red + nir
 
                 ndvi = np.full((rows, width), np.nan, dtype="float32")
@@ -168,15 +232,47 @@ def compute_scene(prefix: str, cfg: dict) -> dict[str, Any]:
                     )
                 log.info("%s : lignes %d-%d traitées", prefix, row0, row0 + rows)
 
+    min_valid_pixels = int(get(cfg, "quality.min_valid_pixels", 100))
     if n_valid == 0:
-        raise QualityGateError(f"Aucun pixel NDVI valide pour {prefix}")
+        return _record_invalid_scene(
+            prefix, ndvi_path, stats_path, profile,
+            reason="no_valid_pixels", region=region, year=year, cfg=cfg,
+            n_cloud=n_cloud, n_excluded=n_excluded, total_pixels=total_pixels, n_valid=n_valid,
+        )
+    if n_valid < min_valid_pixels:
+        return _record_invalid_scene(
+            prefix, ndvi_path, stats_path, profile,
+            reason=f"too_few_valid_pixels(<{min_valid_pixels})", region=region, year=year, cfg=cfg,
+            n_cloud=n_cloud, n_excluded=n_excluded, total_pixels=total_pixels, n_valid=n_valid,
+        )
 
     mean = total_sum / n_valid
     variance = max(total_sq / n_valid - mean**2, 0.0)
+    masked_ratio = n_cloud / total_pixels if total_pixels else 0.0
+    excluded_ratio = n_excluded / total_pixels if total_pixels else 0.0
+    max_masked = float(get(cfg, "quality.max_masked_ratio", 1.0))
+    low, high = get(cfg, "quality.ndvi_mean_range", [-1.0, 1.0])
+    if masked_ratio > max_masked:
+        return _record_invalid_scene(
+            prefix, ndvi_path, stats_path, profile,
+            reason=f"masked_ratio_above_threshold({masked_ratio:.2%}>{max_masked:.0%})",
+            region=region, year=year, cfg=cfg,
+            n_cloud=n_cloud, n_excluded=n_excluded, total_pixels=total_pixels, n_valid=n_valid,
+        )
+    if not (low <= mean <= high):
+        return _record_invalid_scene(
+            prefix, ndvi_path, stats_path, profile,
+            reason=f"ndvi_mean_out_of_range({mean:.4f} not in [{low},{high}])",
+            region=region, year=year, cfg=cfg,
+            n_cloud=n_cloud, n_excluded=n_excluded, total_pixels=total_pixels, n_valid=n_valid,
+        )
+
     stats = {
         "scene": prefix,
         "area": region,
         "year": year,
+        **({"Item": get(cfg, "tabular.crop")} if get(cfg, "tabular.crop") else {}),
+        "status": "valid",
         "ndvi_mean": round(mean, 4),
         "ndvi_median": round(_percentile(hist_counts, edges, 0.5), 4),
         "ndvi_p10": round(_percentile(hist_counts, edges, 0.1), 4),
@@ -185,8 +281,8 @@ def compute_scene(prefix: str, cfg: dict) -> dict[str, Any]:
         "ndvi_min": round(vmin, 4),
         "ndvi_max": round(vmax, 4),
         "frac_ndvi_gt": round(n_gt / n_valid, 4),
-        "masked_ratio": round(n_cloud / total_pixels, 4),
-        "excluded_ratio": round(n_excluded / total_pixels, 4),
+        "masked_ratio": round(masked_ratio, 4),
+        "excluded_ratio": round(excluded_ratio, 4),
         "valid_pixels": int(n_valid),
         "grid": [
             round(float(cell_sum[i] / cell_count[i]), 4) if cell_count[i] else None
@@ -208,11 +304,14 @@ def _write_features_csv(cfg: dict) -> Path:
         json.loads(path.read_text(encoding="utf-8"))
         for path in sorted(ndvi_dir.glob("*_stats.json"))
     ]
+    records = [r for r in records if r.get("status", "valid") == "valid"]
     target = ndvi_dir / "image_features.csv"
     columns = [
         "area", "year", "scene", "ndvi_mean", "ndvi_median", "ndvi_p10", "ndvi_p90",
         "ndvi_std", "frac_ndvi_gt", "masked_ratio", "valid_pixels",
     ]
+    if any("Item" in record for record in records):
+        columns.insert(2, "Item")
     with target.open("w", encoding="utf-8", newline="") as fh:
         writer = csv.DictWriter(fh, fieldnames=columns, extrasaction="ignore")
         writer.writeheader()
@@ -220,21 +319,94 @@ def _write_features_csv(cfg: dict) -> Path:
     return target
 
 
+def _record_rejected_scene(cfg: dict, prefix: str) -> None:
+    path = path_of(cfg, "paths.reports") / "rejected_scenes.json"
+    payload = {"max_masked_ratio": get(cfg, "quality.max_masked_ratio", 1.0), "scenes": []}
+    if path.is_file():
+        try:
+            payload.update(json.loads(path.read_text(encoding="utf-8")))
+        except (OSError, TypeError, ValueError, json.JSONDecodeError):
+            pass
+    scenes = {str(scene) for scene in payload.get("scenes", [])}
+    scenes.add(prefix)
+    payload["scenes"] = sorted(scenes)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
 def preprocess_images(cfg: dict) -> dict[str, Any]:
     raw = path_of(cfg, "paths.raw_images")
-    prefixes = sorted({p.name.rsplit("_", 1)[0] for p in raw.glob("*_B04.tif")})
+    bands = get(cfg, "stac.bands")
+    index_path = raw / "scenes_index.json"
+    scenes_index = json.loads(index_path.read_text(encoding="utf-8")) if index_path.exists() else {}
+    all_prefixes = sorted({p.name.rsplit("_", 1)[0] for p in raw.glob("*_B04.tif")})
+    active_prefixes = set(scenes_index) if scenes_index else set(all_prefixes)
+    complete = {
+        prefix for prefix in all_prefixes
+        if prefix in active_prefixes
+        and all((raw / f"{prefix}_{band}.tif").is_file() for band in bands)
+    }
+    incomplete = active_prefixes.intersection(set(all_prefixes) - complete)
+    tracked_incomplete = incomplete.intersection(scenes_index)
+    if tracked_incomplete:
+        details = "; ".join(
+            f"{prefix}: {', '.join(
+                band for band in bands if not (raw / f'{prefix}_{band}.tif').is_file()
+            )}" for prefix in sorted(tracked_incomplete)
+        )
+        raise QualityGateError(
+            "Scènes Sentinel sélectionnées mais incomplètes avant le prétraitement : "
+            f"{details}. Relancer l'étape ingest pour télécharger les bandes manquantes."
+        )
+    if incomplete:
+        get_logger().warning(
+            "%d fichier(s) B04 orphelin(s) ignoré(s) car la scène n'est pas complète : %s",
+            len(incomplete), ", ".join(sorted(incomplete)),
+        )
+    prefixes = sorted(complete)
     if not prefixes:
-        raise QualityGateError(f"Aucune scène à prétraiter dans {raw}")
+        raise QualityGateError(f"Aucune scène complète à prétraiter dans {raw}")
 
-    scenes = [compute_scene(prefix, cfg) for prefix in prefixes]
+    ndvi_dir = path_of(cfg, "paths.interim") / "ndvi"
+    if ndvi_dir.exists():
+        active = set(prefixes)
+        for suffix in ("_stats.json", "_NDVI.tif"):
+            for path in ndvi_dir.glob(f"*{suffix}"):
+                stem = path.name[: -len(suffix)]
+                if stem not in active:
+                    path.unlink()
+
+    scenes = []
+    for prefix in prefixes:
+        try:
+            scenes.append(compute_scene(prefix, cfg, scene_meta=scenes_index.get(prefix)))
+        except QualityGateError:
+            _record_rejected_scene(cfg, prefix)
+            raise
+    valid_scenes = [s for s in scenes if s.get("status", "valid") == "valid"]
+    invalid_scenes = [s for s in scenes if s.get("status") == "invalid"]
     features = _write_features_csv(cfg)
+    invalid_report = ndvi_dir / "invalid_scenes.json"
+    invalid_report.write_text(
+        json.dumps(
+            [{"scene": s["scene"], "reason": s.get("invalid_reason"), "valid_pixels": s.get("valid_pixels")} for s in invalid_scenes],
+            indent=2, ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    if not valid_scenes:
+        raise QualityGateError(f"Aucune scène NDVI valide dans {raw}")
     return {
         "scenes": len(scenes),
-        "year_min": min(scene["year"] for scene in scenes),
-        "year_max": max(scene["year"] for scene in scenes),
-        "ndvi_mean_min": min(scene["ndvi_mean"] for scene in scenes),
-        "ndvi_mean_max": max(scene["ndvi_mean"] for scene in scenes),
-        "masked_ratio_max": max(scene["masked_ratio"] for scene in scenes),
-        "excluded_ratio_max": max(scene["excluded_ratio"] for scene in scenes),
+        "scenes_valid": len(valid_scenes),
+        "scenes_invalid": len(invalid_scenes),
+        "invalid_scenes": [s["scene"] for s in invalid_scenes],
+        "year_min": min(scene["year"] for scene in valid_scenes),
+        "year_max": max(scene["year"] for scene in valid_scenes),
+        "ndvi_mean_min": min(scene["ndvi_mean"] for scene in valid_scenes),
+        "ndvi_mean_max": max(scene["ndvi_mean"] for scene in valid_scenes),
+        "masked_ratio_max": max(scene["masked_ratio"] for scene in valid_scenes),
+        "excluded_ratio_max": max(scene["excluded_ratio"] for scene in valid_scenes),
         "features_file": str(features),
+        "invalid_report": str(invalid_report),
     }

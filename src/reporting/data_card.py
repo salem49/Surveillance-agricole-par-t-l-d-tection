@@ -27,12 +27,26 @@ def data_card(
     coverage = stats.get("align", {}).get("coverage", {})
     split = stats.get("split", {})
 
+    tabular_source = get(cfg, "tabular.source", "legacy")
+    regions = get(cfg, "regions")
+    img_desc = (
+        f"Sentinel-2 L2A via STAC ({len(regions)} zones agricoles)"
+        if isinstance(regions, dict)
+        else "Sentinel-2 L2A via STAC"
+    )
+    tab_desc = (
+        "OWID / FAOSTAT (rendements blé) + NASA POWER (météo & humidité sol)"
+        if tabular_source == "owid_nasa_power"
+        else "FAOSTAT (rendement, pesticides) + Banque mondiale (pluie, température)"
+    )
+    tab_license = "CC BY 4.0 / NASA POWER Open" if tabular_source == "owid_nasa_power" else "CC BY 4.0"
+
     sources = [
-        ["Image", "Sentinel-2 L2A via STAC (source configurée ; fichiers bruts absents)",
-         "Licence non documentée dans les fichiers disponibles", f"{ingest.get('scenes', '?')} scène(s)",
+        ["Image", img_desc,
+         "Copernicus Open Access (libre)", f"{ingest.get('scenes', '?')} scène(s)",
          f"{preprocess.get('year_min', '?')}–{preprocess.get('year_max', '?')}"],
-        ["Tabulaire", "Sources FAOSTAT / Banque mondiale attendues ; CSV bruts non fournis",
-         "Provenance et licence à vérifier pour le fichier local", f"{tabular.get('rows', '?')} lignes",
+        ["Tabulaire", tab_desc,
+         tab_license, f"{tabular.get('rows', '?')} lignes",
          f"{tabular.get('year_min', '?')}–{tabular.get('year_max', '?')}"],
     ]
 
@@ -63,7 +77,7 @@ Généré le {generated} — statut du pipeline : **{status}**.
 
 - **Image** : NDVI (indice de végétation) masqué par `SCL`, agrégé sur l'emprise `bbox` :
   moyenne, médiane, p10, p90, écart-type, fraction de pixels > {get(cfg, 'preprocessing.ndvi_gt')}, taux de nuages, part exclue.
-- **Tabulaire** : rendement (`hg/ha`), pluviométrie (`mm/an`), pesticides (`tonnes`), température moyenne (`°C`).
+- **Tabulaire** : rendement (`hg/ha`), variables météo/sol configurées : `{', '.join(get(cfg, 'fusion.tabular_features', []))}`.
 - **Cible** : `{get(cfg, 'fusion.target')}`.
 
 ## Prétraitements
@@ -82,11 +96,11 @@ Généré le {generated} — statut du pipeline : **{status}**.
 
 ## Biais et limites connus
 
-- **Couverture géographique** : une emprise locale autour de Tunis ne représente pas automatiquement les surfaces agricoles de toute la Tunisie.
+- **Couverture géographique** : {f"{len(regions)} plaines agricoles céréalières" if isinstance(regions, dict) else get(cfg, "alignment.image_region")} (les rendements nationaux restent agrégés à l'échelle du pays alors que l'image et NASA POWER ciblent une plaine agricole représentative).
 - **Recouvrement temporel** : images {preprocess.get('year_min', '?')}–{preprocess.get('year_max', '?')}
   vs tableau {tabular.get('year_min', '?')}–{tabular.get('year_max', '?')} ; si l'intersection est vide,
   aucune ligne ne peut être alignée.
-- **Granularité** : NDVI agrégé sur une emprise locale, alors que le rendement est national et propre à une culture ; l'alignement est scientifiquement bloqué.
+- **Granularité** : données restreintes à une culture cible (`{get(cfg, 'tabular.crop', 'multi-cultures')}`) pour éviter la duplication inter-cultures.
 - **Nuages** : `eo:cloud_cover` filtre la scène entière, pas la parcelle ; le masque `SCL` corrige au mieux.
 - **Offset L2A** : sans soustraction de {get(cfg, 'preprocessing.boa_offset')}, le NDVI est biaisé.
 

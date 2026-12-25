@@ -10,7 +10,8 @@ from src.config import get, load_config, path_of, validate_config
 def test_real_config_is_consistent():
     cfg = load_config("configs/params.yaml")
     assert get(cfg, "stac.bands") == ["B04", "B08", "SCL"]
-    assert get(cfg, "alignment.image_region") == "Tunis_bbox"
+    assert get(cfg, "alignment.image_region") == "multi_region"
+    assert isinstance(get(cfg, "regions"), dict) and "Tunisia" in get(cfg, "regions")
     assert get(cfg, "fusion.target") == "yield_hg_ha"
     assert len(get(cfg, "stac.bbox")) == 4
     sample = load_config("configs/params.sample.yaml")
@@ -99,6 +100,8 @@ def test_dvc_stages_match_python_pipeline_contract():
     assert split_params == {
         "paths.processed", "split.strategy", "split.train_years",
         "split.val_years", "split.test_years",
+        "split.min_train_rows", "split.min_val_rows",
+        "split.min_test_rows", "split.min_rows_per_year",
     }
     assert {
         "src/alignment", "src/validation", "src/config.py", "src/pipeline.py",

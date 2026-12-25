@@ -14,14 +14,23 @@ stages:
           - stac.collection
           - stac.bbox
           - stac.datetime
+          - stac.season
           - stac.max_cloud
           - stac.max_items
           - stac.bands
+          - regions
+          - paths.reports
+          - paths.manifests
+          - tabular.year_min
+          - tabular.year_max
           - ingest.mode
           - ingest.workers
           - ingest.min_overlap
+          - ingest.gdal_http_max_retry
+          - ingest.full_download_fallback
     outs:
-      - data/raw/sentinel
+      - data/raw/landsat:
+          persist: true
       - reports/stage_stats/ingest.json
       - manifests/stages/ingest.json
 
@@ -38,7 +47,11 @@ stages:
       - configs/params.yaml:
           - paths.raw_tabular
           - paths.interim
+          - paths.reports
+          - paths.manifests
+          - regions
           - tabular
+          - fusion.tabular_features
     outs:
       - data/interim/tabular.csv
       - reports/stage_stats/tabular.json
@@ -52,13 +65,17 @@ stages:
       - src/errors.py
       - src/logging_utils.py
       - src/pipeline.py
-      - data/raw/sentinel
+      - data/raw/landsat
     params:
       - configs/params.yaml:
           - paths.raw_images
           - paths.interim
+          - paths.reports
+          - paths.manifests
           - stac.bbox
           - alignment.image_region
+          - regions
+          - tabular.crop
           - preprocessing
     outs:
       - data/interim/ndvi
@@ -73,7 +90,7 @@ stages:
       - src/errors.py
       - src/logging_utils.py
       - src/pipeline.py
-      - data/raw/sentinel
+      - data/raw/landsat
       - data/raw/tabular
       - data/interim/tabular.csv
       - data/interim/ndvi
@@ -83,10 +100,13 @@ stages:
           - paths.raw_tabular
           - paths.interim
           - paths.reports
+          - paths.manifests
           - stac.bands
           - quality
           - tabular.year_min
           - tabular.year_max
+          - fusion.tabular_features
+          - fusion.target
     outs:
       - reports/quality_raw.json
       - reports/stage_stats/validate.json
@@ -108,7 +128,10 @@ stages:
           - paths.interim
           - paths.processed
           - paths.reports
+          - paths.manifests
           - alignment.keys
+          - fusion.tabular_features
+          - fusion.target
           - quality.require_overlap
           - quality.min_rows_per_year
     outs:
@@ -129,7 +152,10 @@ stages:
     params:
       - configs/params.yaml:
           - paths.processed
+          - paths.reports
+          - paths.manifests
           - alignment.image_region
+          - regions
           - tabular.year_min
           - tabular.year_max
           - fusion.image_features
@@ -157,6 +183,10 @@ stages:
           - split.train_years
           - split.val_years
           - split.test_years
+          - split.min_train_rows
+          - split.min_val_rows
+          - split.min_test_rows
+          - split.min_rows_per_year
     outs:
       - data/processed/train.csv
       - data/processed/val.csv
@@ -179,6 +209,7 @@ stages:
       - configs/params.yaml:
           - paths.processed
           - paths.reports
+          - paths.manifests
           - project.seed
           - fusion.approach
           - fusion.hidden
@@ -206,6 +237,7 @@ stages:
       - configs/params.yaml:
           - paths.processed
           - paths.reports
+          - paths.manifests
           - project.seed
           - fusion.hidden
           - fusion.image_features
@@ -241,6 +273,7 @@ stages:
       - configs/params.yaml:
           - paths.processed
           - paths.reports
+          - paths.manifests
           - project.seed
           - fusion.hidden
           - fusion.image_features
@@ -253,6 +286,7 @@ stages:
           cache: false
     outs:
       - reports/evaluation_summary.json
+      - reports/predictions_individual.csv
       - reports/stage_stats/evaluate.json
       - manifests/stages/evaluate.json
 
@@ -285,6 +319,7 @@ stages:
           - project.name
           - project.seed
           - paths.reports
+          - paths.manifests
           - reporting
           - preprocessing
           - tabular

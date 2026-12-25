@@ -1,0 +1,5 @@
+14:35:28 | INFO    | === étape : train ===
+2026/12/22 14:35:40 INFO mlflow.agent.hint: Load the `mlflow-trace-instrumentation` skill at C:\Users\lenovo\Documents\Deep learning\venv\Lib\site-packages\mlflow\assistant\skills\mlflow-trace-instrumentation\SKILL.md before writing any tracing code; it ships with this MLflow install. Set MLFLOW_DISABLE_AGENT_HINT=1 to silence this.
+2026/12/22 14:35:42 INFO mlflow.tracking.fluent: Experiment with name 'rendement-agricole-task4' does not exist. Creating a new experiment.
+14:36:02 | INFO    | === étape : evaluate ===
+14:36:03 | INFO    | Statut du pipeline : success
